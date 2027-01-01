@@ -249,6 +249,56 @@ class RoomRenderer : GLSurfaceView.Renderer {
         box(-3.7f,-2.05f,-1.9f,-2.2f,-1.85f,-.6f,floatArrayOf(.04f,.42f,.48f,1f))
         box(2.2f,-2.05f,-1.9f,3.7f,-1.85f,-.6f,floatArrayOf(.04f,.42f,.48f,1f))
 
+        // Premium lounge details: neon ceiling rails, wall panels, display frames,
+        // side consoles, floor inlays, speaker towers and ambient light accents.
+        val cyan = floatArrayOf(.02f,.72f,.82f,1f)
+        val blue = floatArrayOf(.04f,.20f,.38f,1f)
+        val glass = floatArrayOf(.025f,.12f,.19f,1f)
+        val silver = floatArrayOf(.22f,.32f,.40f,1f)
+        val violet = floatArrayOf(.28f,.12f,.52f,1f)
+        val warm = floatArrayOf(.82f,.42f,.12f,1f)
+        // Ceiling light rails and recessed panels.
+        box(-4.1f,2.78f,-4.8f,4.1f,2.88f,-4.65f,cyan)
+        box(-4.1f,2.78f,2.8f,4.1f,2.88f,2.95f,cyan)
+        box(-4.8f,2.72f,-3.8f,-4.65f,2.82f,2.8f,blue)
+        box(4.65f,2.72f,-3.8f,4.8f,2.82f,2.8f,blue)
+        box(-1.1f,2.72f,-3.8f,1.1f,2.82f,-1.7f,violet)
+        box(-1.1f,2.72f,.2f,1.1f,2.82f,2.3f,violet)
+        // Main wall display frame and side information panels.
+        box(-2.05f,-1.45f,-4.42f,-1.92f,1.25f,-4.30f,cyan)
+        box(1.92f,-1.45f,-4.42f,2.05f,1.25f,-4.30f,cyan)
+        box(-2.05f,1.12f,-4.42f,2.05f,1.25f,-4.30f,blue)
+        box(-3.95f,-.75f,-4.35f,-2.65f,.95f,-4.22f,glass)
+        box(2.65f,-.75f,-4.35f,3.95f,.95f,-4.22f,glass)
+        box(-3.82f,.72f,-4.20f,-2.78f,.80f,-4.12f,cyan)
+        box(2.78f,.72f,-4.20f,3.82f,.80f,-4.12f,cyan)
+        // Floor light strips create depth cues toward the central console.
+        box(-4.35f,-2.96f,-3.8f,-4.22f,-2.90f,2.8f,cyan)
+        box(4.22f,-2.96f,-3.8f,4.35f,-2.90f,2.8f,cyan)
+        box(-3.8f,-2.96f,-4.25f,3.8f,-2.90f,-4.12f,blue)
+        box(-3.8f,-2.96f,3.05f,3.8f,-2.90f,3.18f,blue)
+        // Tall speaker towers with illuminated front strips.
+        box(-4.0f,-2.55f,-4.0f,-3.25f,1.35f,-3.35f,silver)
+        box(3.25f,-2.55f,-4.0f,4.0f,1.35f,-3.35f,silver)
+        box(-3.82f,-1.8f,-3.28f,-3.72f,.9f,-3.18f,cyan)
+        box(3.72f,-1.8f,-3.28f,3.82f,.9f,-3.18f,cyan)
+        box(-3.85f,.98f,-3.25f,-3.45f,1.28f,-3.15f,violet)
+        box(3.45f,.98f,-3.25f,3.85f,1.28f,-3.15f,violet)
+        // Floating side consoles and seat armrests.
+        box(-3.55f,-1.65f,.35f,-2.25f,-1.48f,1.55f,blue)
+        box(2.25f,-1.65f,.35f,3.55f,-1.48f,1.55f,blue)
+        box(-3.45f,-1.43f,.45f,-2.35f,-1.34f,1.45f,cyan)
+        box(2.35f,-1.43f,.45f,3.45f,-1.34f,1.45f,cyan)
+        box(-3.95f,-2.65f,-.25f,-3.78f,-2.55f,.65f,warm)
+        box(3.78f,-2.65f,-.25f,3.95f,-2.55f,.65f,warm)
+        // Decorative wall ribs and subtle architectural trims.
+        for (i in 0..8) {
+            val x = -4.0f + i * 1.0f
+            box(x,-2.6f,3.72f,x+.055f,2.55f,3.78f,blue)
+        }
+        box(-4.8f,2.45f,-5.8f,4.8f,2.52f,-5.72f,silver)
+        box(-4.8f,-2.52f,-5.8f,4.8f,-2.45f,-5.72f,blue)
+
         val p = positions.toFloatArray()
         val c = colorData.toFloatArray()
         vertexCount = p.size / 3
