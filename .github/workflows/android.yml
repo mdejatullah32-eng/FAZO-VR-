@@ -28,6 +28,12 @@ jobs:
         with:
           gradle-version: "8.9"
 
+      - name: Prepare MediaPipe hand landmark model
+        run: |
+          mkdir -p app/src/main/assets
+          curl -L --fail --retry 3 "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task" -o app/src/main/assets/hand_landmarker.task
+          test -s app/src/main/assets/hand_landmarker.task
+
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug
 
