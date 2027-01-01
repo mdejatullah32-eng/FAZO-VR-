@@ -3,6 +3,9 @@ package com.fazo.vr
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
+import android.graphics.SurfaceTexture
+import android.view.Surface
+import android.opengl.GLES11Ext
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -10,6 +13,7 @@ import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.PI
 
 class RoomRenderer : GLSurfaceView.Renderer {
     @Volatile private var sensorYaw = 0f
@@ -29,6 +33,17 @@ class RoomRenderer : GLSurfaceView.Renderer {
     private lateinit var vertices: FloatBuffer
     private lateinit var colors: FloatBuffer
     private var vertexCount = 0
+    private var videoTexture = 0
+    private var videoProgram = 0
+    private var videoSurfaceTexture: SurfaceTexture? = null
+    private var videoSurface: Surface? = null
+    private var videoEnabled = false
+    private var videoPosition: FloatBuffer? = null
+    private var videoUv: FloatBuffer? = null
+    private var videoCount = 0
+    private var videoMvp = 0
+    private var videoSampler = 0
+    @Volatile private var surfaceCallback: ((Surface) -> Unit)? = null
     private var program = 0
     private var posHandle = 0
     private var colorHandle = 0
@@ -58,6 +73,7 @@ class RoomRenderer : GLSurfaceView.Renderer {
         colorHandle = GLES20.glGetAttribLocation(program, "aColor")
         mvpHandle = GLES20.glGetUniformLocation(program, "uMVP")
         buildRoom()
+        initVideoSphere()
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -68,6 +84,7 @@ class RoomRenderer : GLSurfaceView.Renderer {
 
     override fun onDrawFrame(gl: GL10?) {
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+        if (videoEnabled) videoSurfaceTexture?.updateTexImage()
         if (stereo) {
             val half = (viewportWidth / 2).coerceAtLeast(1)
             val eyeOffset = eyeSeparation / 2f
@@ -107,11 +124,44 @@ class RoomRenderer : GLSurfaceView.Renderer {
         GLES20.glEnableVertexAttribArray(colorHandle)
         GLES20.glVertexAttribPointer(posHandle, 3, GLES20.GL_FLOAT, false, 0, vertices)
         GLES20.glVertexAttribPointer(colorHandle, 4, GLES20.GL_FLOAT, false, 0, colors)
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vertexCount)
+        if (videoEnabled) drawVideoSphere() else GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vertexCount)
         GLES20.glDisableVertexAttribArray(posHandle)
         GLES20.glDisableVertexAttribArray(colorHandle)
     }
 
+
+    fun requestVideoSurface(callback: (Surface) -> Unit) { val surface = videoSurface; if (surface != null) callback(surface) else surfaceCallback = callback }
+    fun showVideo(enabled: Boolean) { videoEnabled = enabled }
+    private fun initVideoSphere() {
+        val ids = IntArray(1); GLES20.glGenTextures(1, ids, 0); videoTexture = ids[0]
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, videoTexture)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        videoSurfaceTexture = SurfaceTexture(videoTexture); videoSurface = Surface(videoSurfaceTexture)
+        surfaceCallback?.invoke(videoSurface!!); surfaceCallback = null
+        val vs = "uniform mat4 uMVP; attribute vec3 aPosition; attribute vec2 aUv; varying vec2 vUv; void main(){gl_Position=uMVP*vec4(aPosition,1.0);vUv=aUv;}"
+        val fs = "#extension GL_OES_EGL_image_external : require\nprecision mediump float; uniform samplerExternalOES uVideo; varying vec2 vUv; void main(){gl_FragColor=texture2D(uVideo,vUv);}"
+        videoProgram = linkProgram(vs, fs); videoMvp = GLES20.glGetUniformLocation(videoProgram,"uMVP"); videoSampler = GLES20.glGetUniformLocation(videoProgram,"uVideo")
+        val p = ArrayList<Float>(); val uv = ArrayList<Float>(); val rows = 32; val cols = 64
+        for (y in 0 until rows) { val a0=-PI/2+PI*y/rows; val a1=-PI/2+PI*(y+1)/rows
+            for (x in 0 until cols) { val b0=2*PI*x/cols; val b1=2*PI*(x+1)/cols; val u0=x.toFloat()/cols; val u1=(x+1).toFloat()/cols; val v0=y.toFloat()/rows; val v1=(y+1).toFloat()/rows
+                fun add(a:Double,b:Double,u:Float,v:Float) { val r=9.0; p.add((r*cos(a)*sin(b)).toFloat()); p.add((r*sin(a)).toFloat()); p.add((-r*cos(a)*cos(b)).toFloat()); uv.add(u); uv.add(v) }
+                add(a0,b0,u0,v0); add(a1,b0,u0,v1); add(a1,b1,u1,v1); add(a0,b0,u0,v0); add(a1,b1,u1,v1); add(a0,b1,u1,v0)
+            }
+        }
+        val pa=p.toFloatArray(); val ua=uv.toFloatArray(); videoCount=pa.size/3
+        videoPosition=ByteBuffer.allocateDirect(pa.size*4).order(ByteOrder.nativeOrder()).asFloatBuffer().put(pa).also{it.position(0)}
+        videoUv=ByteBuffer.allocateDirect(ua.size*4).order(ByteOrder.nativeOrder()).asFloatBuffer().put(ua).also{it.position(0)}
+    }
+    private fun drawVideoSphere() {
+        val p=videoPosition ?: return; val uv=videoUv ?: return; GLES20.glUseProgram(videoProgram); GLES20.glUniformMatrix4fv(videoMvp,1,false,mvp,0)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0); GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,videoTexture); GLES20.glUniform1i(videoSampler,0)
+        val a=GLES20.glGetAttribLocation(videoProgram,"aPosition"); val b=GLES20.glGetAttribLocation(videoProgram,"aUv"); p.position(0); uv.position(0)
+        GLES20.glEnableVertexAttribArray(a); GLES20.glEnableVertexAttribArray(b); GLES20.glVertexAttribPointer(a,3,GLES20.GL_FLOAT,false,0,p); GLES20.glVertexAttribPointer(b,2,GLES20.GL_FLOAT,false,0,uv)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES,0,videoCount); GLES20.glDisableVertexAttribArray(a); GLES20.glDisableVertexAttribArray(b)
+    }
     fun setSensorOrientation(yaw: Float, pitch: Float) {
         sensorYaw = -yaw
         sensorPitch = pitch
