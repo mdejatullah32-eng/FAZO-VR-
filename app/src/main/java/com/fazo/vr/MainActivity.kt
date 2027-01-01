@@ -1,15 +1,16 @@
 package com.fazo.vr
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
-import android.media.MediaPlayer
-import android.net.Uri
 import android.graphics.Color
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.media.MediaPlayer
+import android.net.Uri
 import android.opengl.GLSurfaceView
 import android.os.Bundle
 import android.view.Gravity
@@ -18,9 +19,13 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 
@@ -31,15 +36,16 @@ class MainActivity : Activity(), SensorEventListener {
     private var rotationSensor: Sensor? = null
     private var lastX = 0f
     private var lastY = 0f
-    private lateinit var modeButton: Button
-    private lateinit var ipdLabel: TextView
     private var videoPlayer: MediaPlayer? = null
+    private lateinit var root: FrameLayout
+    private lateinit var launcherPanel: LinearLayout
+    private var webPanel: LinearLayout? = null
+    private var webView: WebView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         hideSystemUi()
-
         renderer = RoomRenderer()
         surface = GLSurfaceView(this).apply {
             setEGLContextClientVersion(2)
@@ -50,120 +56,154 @@ class MainActivity : Activity(), SensorEventListener {
             isFocusableInTouchMode = true
             setOnTouchListener { _, event ->
                 when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        lastX = event.x
-                        lastY = event.y
-                        true
-                    }
+                    MotionEvent.ACTION_DOWN -> { lastX = event.x; lastY = event.y; true }
                     MotionEvent.ACTION_MOVE -> {
                         renderer.drag(event.x - lastX, event.y - lastY)
-                        lastX = event.x
-                        lastY = event.y
-                        true
+                        lastX = event.x; lastY = event.y; true
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> true
                     else -> false
                 }
             }
         }
-
-        val root = FrameLayout(this)
-        root.addView(surface, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.MATCH_PARENT
-        ))
-
-        val panel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(10), dp(7), dp(10), dp(7))
-            setBackgroundColor(0xCC071521.toInt())
-        }
-        val controls = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-        modeButton = controlButton("2D VIEW") {
-            val enabled = !renderer.isStereoEnabled()
-            renderer.setStereoEnabled(enabled)
-            modeButton.text = if (enabled) "3D VR" else "2D VIEW"
-        }
-        controls.addView(controlButton("360 VIDEO") { choose360Video() })
-        controls.addView(controlButton("PAUSE") { videoPlayer?.let { if (it.isPlaying) it.pause() else it.start() } })
-        controls.addView(controlButton("STOP") { stopVideo() })
-        controls.addView(modeButton)
-        controls.addView(controlButton("RECENTER") { renderer.recenter() })
-        controls.addView(controlButton("RESET") { renderer.resetView() })
-        panel.addView(controls)
-
-        val calibration = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), dp(3), dp(4), 0)
-        }
-        ipdLabel = TextView(this).apply {
-            text = "IPD 64 mm"
-            setTextColor(Color.WHITE)
-            textSize = 11f
-        }
-        calibration.addView(ipdLabel)
-        val ipdSlider = SeekBar(this).apply {
-            max = 30
-            progress = 19
-            contentDescription = "Headset lens distance calibration"
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                    val mm = 45 + progress
-                    renderer.setIpdMillimeters(mm)
-                    ipdLabel.text = "IPD $mm mm"
-                }
-                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
-            })
-        }
-        calibration.addView(ipdSlider, LinearLayout.LayoutParams(dp(150), dp(34)))
-        panel.addView(calibration)
-
-        val panelParams = FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.WRAP_CONTENT,
-            FrameLayout.LayoutParams.WRAP_CONTENT,
-            Gravity.TOP or Gravity.CENTER_HORIZONTAL
-        )
-        panelParams.topMargin = dp(8)
-        root.addView(panel, panelParams)
-
-        val hint = TextView(this).apply {
-            text = "Move phone, drag screen or use a connected gamepad"
-            setTextColor(Color.WHITE)
-            textSize = 12f
-            setPadding(dp(12), dp(7), dp(12), dp(7))
-            setBackgroundColor(0x99071521.toInt())
-            gravity = Gravity.CENTER
-        }
-        val hintParams = FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.WRAP_CONTENT,
-            FrameLayout.LayoutParams.WRAP_CONTENT,
-            Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-        )
-        hintParams.bottomMargin = dp(12)
-        root.addView(hint, hintParams)
+        root = FrameLayout(this)
+        root.addView(surface, FrameLayout.LayoutParams(-1, -1))
+        buildLauncher()
         setContentView(root)
-
         sensors = getSystemService(Context.SENSOR_SERVICE) as SensorManager
         rotationSensor = sensors.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
             ?: sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
     }
 
+    private fun buildLauncher() {
+        launcherPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            setBackgroundColor(0xE6091725.toInt())
+        }
+        val title = TextView(this).apply {
+            text = "FAZO VR  •  HOME"
+            textSize = 20f; setTextColor(Color.WHITE); gravity = Gravity.CENTER_VERTICAL
+        }
+        launcherPanel.addView(title)
+        launcherPanel.addView(label("Your virtual space • 3DoF motion tracking"))
+        val apps = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        apps.addView(tile("Facebook") { openWeb("https://m.facebook.com", "Facebook") })
+        apps.addView(tile("TikTok") { openWeb("https://www.tiktok.com", "TikTok") })
+        apps.addView(tile("Messenger") { openWeb("https://www.messenger.com", "Messenger") })
+        apps.addView(tile("Browser") { openWeb("https://www.google.com", "Browser") })
+        launcherPanel.addView(apps)
+        val tools = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        tools.addView(tile("🎮 Games") { showGames() })
+        tools.addView(tile("🎬 Cinema") { choose360Video() })
+        tools.addView(tile("✋ Hand tracking") { showHandTrackingInfo() })
+        tools.addView(tile("⚙ Settings") { showSettings() })
+        launcherPanel.addView(tools)
+        val bottom = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        bottom.addView(tile("2D / 3D") {
+            val enabled = !renderer.isStereoEnabled()
+            renderer.setStereoEnabled(enabled)
+        })
+        bottom.addView(tile("Recenter") { renderer.recenter() })
+        bottom.addView(tile("Close Home") { launcherPanel.visibility = View.GONE })
+        launcherPanel.addView(bottom)
+        val params = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP)
+        params.setMargins(dp(12), dp(10), dp(12), 0)
+        root.addView(launcherPanel, params)
+    }
+
+    private fun label(value: String) = TextView(this).apply {
+        text = value; textSize = 12f; setTextColor(0xFF9CC8D6.toInt()); setPadding(0, dp(3), 0, dp(8))
+    }
+
+    private fun tile(name: String, action: () -> Unit) = Button(this).apply {
+        text = name; textSize = 11f; isAllCaps = false; setTextColor(Color.WHITE)
+        setBackgroundColor(0xFF126A70.toInt()); setPadding(dp(5), 0, dp(5), 0)
+        setOnClickListener { action() }
+        val p = LinearLayout.LayoutParams(0, dp(44), 1f); p.setMargins(dp(3), dp(3), dp(3), dp(3)); layoutParams = p
+    }
+
+    private fun openWeb(url: String, name: String) {
+        closeWeb()
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(0xFF071521.toInt()) }
+        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val back = tile("← Home") { closeWeb() }
+        bar.addView(back, LinearLayout.LayoutParams(dp(100), dp(46)))
+        bar.addView(label(name).apply { textSize = 16f }, LinearLayout.LayoutParams(0, dp(46), 1f))
+        panel.addView(bar)
+        val browser = WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.javaScriptCanOpenWindowsAutomatically = false
+            webViewClient = WebViewClient()
+            webChromeClient = WebChromeClient()
+            loadUrl(url)
+        }
+        panel.addView(browser, LinearLayout.LayoutParams(-1, 0, 1f))
+        webView = browser; webPanel = panel
+        root.addView(panel, FrameLayout.LayoutParams(-1, -1))
+        launcherPanel.visibility = View.GONE
+    }
+
+    private fun closeWeb() {
+        webView?.stopLoading(); webView?.destroy(); webView = null
+        webPanel?.let { root.removeView(it) }; webPanel = null
+        launcherPanel.visibility = View.VISIBLE
+    }
+
+    private fun showGames() {
+        val pm = packageManager
+        val launchable = pm.getInstalledApplications(0).mapNotNull { app ->
+            val launch = pm.getLaunchIntentForPackage(app.packageName)
+            if (launch != null && app.packageName != packageName) Pair(pm.getApplicationLabel(app).toString(), launch) else null
+        }.sortedBy { it.first.lowercase() }
+        if (launchable.isEmpty()) {
+            AlertDialog.Builder(this).setTitle("VR Gaming Center").setMessage("No launchable games or apps were found. Install an Android game first.").setPositiveButton("OK", null).show()
+            return
+        }
+        val names = launchable.map { it.first }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("Gaming Center • Android apps").setItems(names) { _, which ->
+            try { startActivity(launchable[which].second) } catch (_: Exception) { }
+        }.setNegativeButton("Close", null).show()
+    }
+
+    private fun showHandTrackingInfo() {
+        AlertDialog.Builder(this).setTitle("Hand Tracking • Experimental")
+            .setMessage("Camera-based hand tracking is not enabled in this build yet. This version supports head movement, touch and compatible gamepads. Camera permission and a hand-landmark model are needed for gesture control.")
+            .setPositiveButton("OK", null).show()
+    }
+
+    private fun showSettings() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
+        val ipdText = label("Virtual eye separation: 64 mm")
+        box.addView(ipdText)
+        val slider = SeekBar(this).apply {
+            max = 30; progress = 19
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, progress: Int, fromUser: Boolean) {
+                    val mm = 45 + progress; renderer.setIpdMillimeters(mm); ipdText.text = "Virtual eye separation: $mm mm"
+                }
+                override fun onStartTrackingTouch(s: SeekBar?) = Unit
+                override fun onStopTrackingTouch(s: SeekBar?) = Unit
+            })
+        }
+        box.addView(slider)
+        box.addView(label("View mode, head recentering and gamepad look are available from Home. This slider changes virtual camera spacing, not the headset lenses."))
+        AlertDialog.Builder(this).setTitle("FAZO VR Settings").setView(box)
+            .setPositiveButton("Recenter") { _, _ -> renderer.recenter() }
+            .setNegativeButton("Close", null).show()
+    }
+
     private fun choose360Video() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "video/*" }
-        @Suppress("DEPRECATION")
-        startActivityForResult(intent, 3601)
+        @Suppress("DEPRECATION") startActivityForResult(intent, 3601)
     }
+
     @Deprecated("Legacy result callback for compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != 3601 || resultCode != RESULT_OK) return
-        val uri: Uri = data?.data ?: return
+        val uri = data?.data ?: return
         try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
         stopVideo()
         renderer.requestVideoSurface { videoSurface ->
@@ -178,72 +218,42 @@ class MainActivity : Activity(), SensorEventListener {
             }
         }
     }
+
     private fun stopVideo() {
         renderer.showVideo(false)
         videoPlayer?.let { p -> try { if (p.isPlaying) p.stop() } catch (_: IllegalStateException) { }; p.reset(); p.release() }
         videoPlayer = null
     }
-    private fun controlButton(label: String, action: () -> Unit): Button =
-        Button(this).apply {
-            text = label
-            textSize = 11f
-            isAllCaps = false
-            setTextColor(Color.WHITE)
-            setBackgroundColor(0xFF126A70.toInt())
-            setPadding(dp(8), 0, dp(8), 0)
-            setOnClickListener { action() }
-            val params = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, dp(40)
-            )
-            params.marginEnd = dp(5)
-            layoutParams = params
-        }
 
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+    override fun onBackPressed() {
+        if (webPanel != null) closeWeb() else launcherPanel.visibility = View.VISIBLE
+    }
 
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
     override fun onResume() {
-        super.onResume()
-        hideSystemUi()
-        surface.onResume()
-        rotationSensor?.let {
-            sensors.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
-        }
+        super.onResume(); hideSystemUi(); surface.onResume()
+        rotationSensor?.let { sensors.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
     }
-
     override fun onPause() {
-        sensors.unregisterListener(this)
-        videoPlayer?.let { if (it.isPlaying) it.pause() }
-        surface.onPause()
-        super.onPause()
+        sensors.unregisterListener(this); videoPlayer?.let { if (it.isPlaying) it.pause() }
+        surface.onPause(); super.onPause()
     }
-
-    override fun onDestroy() { stopVideo(); super.onDestroy() }
+    override fun onDestroy() { closeWeb(); stopVideo(); super.onDestroy() }
 
     override fun onSensorChanged(event: SensorEvent) {
-        if (event.sensor.type != Sensor.TYPE_GAME_ROTATION_VECTOR &&
-            event.sensor.type != Sensor.TYPE_ROTATION_VECTOR
-        ) return
-        val matrix = FloatArray(9)
-        val orientation = FloatArray(3)
+        if (event.sensor.type != Sensor.TYPE_GAME_ROTATION_VECTOR && event.sensor.type != Sensor.TYPE_ROTATION_VECTOR) return
+        val matrix = FloatArray(9); val orientation = FloatArray(3)
         SensorManager.getRotationMatrixFromVector(matrix, event.values)
         SensorManager.getOrientation(matrix, orientation)
         renderer.setSensorOrientation(orientation[0], orientation[1])
     }
-
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
-
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
-        if (event.source and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK &&
-            event.action == MotionEvent.ACTION_MOVE
-        ) {
-            val x = event.getAxisValue(MotionEvent.AXIS_X)
-            val y = event.getAxisValue(MotionEvent.AXIS_Y)
-            renderer.setGamepadLook(x, y)
-            return true
+        if (event.source and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK && event.action == MotionEvent.ACTION_MOVE) {
+            renderer.setGamepadLook(event.getAxisValue(MotionEvent.AXIS_X), event.getAxisValue(MotionEvent.AXIS_Y)); return true
         }
         return super.onGenericMotionEvent(event)
     }
-
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         when (keyCode) {
             KeyEvent.KEYCODE_DPAD_LEFT -> renderer.nudgeGamepadLook(-0.08f, 0f)
@@ -251,18 +261,12 @@ class MainActivity : Activity(), SensorEventListener {
             KeyEvent.KEYCODE_DPAD_UP -> renderer.nudgeGamepadLook(0f, -0.08f)
             KeyEvent.KEYCODE_DPAD_DOWN -> renderer.nudgeGamepadLook(0f, 0.08f)
             else -> return super.onKeyDown(keyCode, event)
-        }
-        return true
+        }; return true
     }
-
     @Suppress("DEPRECATION")
     private fun hideSystemUi() {
-        window.decorView.systemUiVisibility =
-            View.SYSTEM_UI_FLAG_FULLSCREEN or
-            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
-            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
-            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
-            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
-            View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
     }
 }
