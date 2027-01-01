@@ -93,70 +93,148 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     }
 
     private fun buildLauncher() {
-        // Quest-inspired system dashboard: compact floating home dock over the 3D room.
+        // Full-screen Quest-inspired home shell. The 3D room remains rendered behind this
+        // translucent desktop; this is intentionally a complete home screen, not a bottom dock.
         launcherPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(14), dp(18), dp(14))
-            setBackgroundColor(0xE90A1725.toInt())
-            elevation = dp(18).toFloat()
+            setPadding(dp(18), dp(12), dp(18), dp(10))
+            setBackgroundColor(0xE8101B2B.toInt())
+            elevation = dp(20).toFloat()
         }
-        val header = LinearLayout(this).apply {
+
+        fun text(value: String, size: Float, color: Int, bold: Boolean = false) =
+            TextView(this).apply {
+                text = value
+                textSize = size
+                setTextColor(color)
+                if (bold) setTypeface(null, android.graphics.Typeface.BOLD)
+                gravity = Gravity.CENTER_VERTICAL
+            }
+
+        fun actionButton(caption: String, width: Int = 0, action: () -> Unit): Button =
+            Button(this).apply {
+                text = caption
+                textSize = 12f
+                isAllCaps = false
+                setTextColor(Color.WHITE)
+                setBackgroundColor(0xFF19364A.toInt())
+                setPadding(dp(6), 0, dp(6), 0)
+                minHeight = dp(42)
+                setOnClickListener { action() }
+                layoutParams = LinearLayout.LayoutParams(
+                    if (width > 0) dp(width) else 0, dp(44),
+                    if (width > 0) 0f else 1f
+                ).apply { setMargins(dp(3), dp(2), dp(3), dp(2)) }
+            }
+
+        val top = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(2), dp(8), dp(8))
         }
-        val titleBlock = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        titleBlock.addView(TextView(this).apply {
-            text = "FAZO  VR"
-            textSize = 25f
-            setTextColor(Color.WHITE)
-            setTypeface(null, android.graphics.Typeface.BOLD)
-        })
-        titleBlock.addView(label("HOME  •  IMMERSIVE SPACE  •  3DoF").apply { textSize = 11f })
-        header.addView(titleBlock, LinearLayout.LayoutParams(0, -2, 1f))
-        header.addView(tile("⟳ Recenter") { renderer.recenter() }, LinearLayout.LayoutParams(dp(116), dp(46)))
-        launcherPanel.addView(header)
-
-        launcherPanel.addView(label("QUICK LAUNCH").apply {
-            textSize = 11f
-            setPadding(0, dp(8), 0, dp(2))
-        })
-        val apps = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        apps.addView(tile("🌐 Browser") { openFloatingWeb("https://www.google.com", "Browser") })
-        apps.addView(tile("Facebook") { openFloatingWeb("https://m.facebook.com", "Facebook") })
-        apps.addView(tile("TikTok") { openFloatingWeb("https://www.tiktok.com", "TikTok") })
-        apps.addView(tile("Messenger") { openFloatingWeb("https://www.messenger.com", "Messenger") })
-        launcherPanel.addView(apps)
-
-        launcherPanel.addView(label("YOUR SPACE").apply {
-            textSize = 11f
-            setPadding(0, dp(7), 0, dp(2))
-        })
-        val tools = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        tools.addView(tile("▦ App Library") { showAppLibrary() })
-        tools.addView(tile("🎮 Gaming") { showGames() })
-        tools.addView(tile("🎬 Cinema") { choose360Video() })
-        tools.addView(tile("✋ Hand Tracking") { showHandTrackingInfo() })
-        tools.addView(tile("⚙ Settings") { showSettings() })
-        launcherPanel.addView(tools)
-
-        val footer = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        footer.addView(label("FAZO VR  •  Phone VR Experience").apply { textSize = 10f }, LinearLayout.LayoutParams(0, dp(38), 1f))
-        footer.addView(tile("VR / 3D View") {
-            renderer.setStereoEnabled(!renderer.isStereoEnabled())
-        }, LinearLayout.LayoutParams(dp(120), dp(42)))
-        footer.addView(tile("Hide") {
+        val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        brand.addView(text("FAZO HOME", 23f, Color.WHITE, true))
+        brand.addView(text("Your virtual space  •  Desktop", 10f, 0xFF9CBACB.toInt()))
+        top.addView(brand, LinearLayout.LayoutParams(0, dp(48), 1f))
+        top.addView(text("●  Connected     ◉  VR Ready", 10f, 0xFF8BD8C8.toInt()))
+        top.addView(actionButton("⟳ Recenter", 104) { renderer.recenter() })
+        top.addView(actionButton("×", 42) {
             launcherPanel.visibility = View.GONE
             homeButton.visibility = View.VISIBLE
-        }, LinearLayout.LayoutParams(dp(90), dp(42)))
-        launcherPanel.addView(footer)
+        })
+        launcherPanel.addView(top)
 
-        val params = FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.WRAP_CONTENT,
-            Gravity.BOTTOM
-        )
-        params.setMargins(dp(12), 0, dp(12), dp(12))
-        root.addView(launcherPanel, params)
+        val divider = View(this).apply { setBackgroundColor(0xFF29465A.toInt()) }
+        launcherPanel.addView(divider, LinearLayout.LayoutParams(-1, dp(1)))
+
+        val workspace = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(8), 0, dp(5))
+        }
+
+        // Quest-style navigation rail.
+        val rail = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(5), dp(4), dp(7), dp(4))
+            setBackgroundColor(0xC91A2A3A.toInt())
+        }
+        rail.addView(text("  EXPLORE", 10f, 0xFF7FA6B9.toInt(), true))
+        rail.addView(actionButton("⌂  Home") { })
+        rail.addView(actionButton("▦  App Library") { showAppLibrary() })
+        rail.addView(actionButton("🌐  Browser") { openFloatingWeb("https://www.google.com", "Browser") })
+        rail.addView(actionButton("🎮  Gaming") { showGames() })
+        rail.addView(actionButton("🎬  Cinema") { choose360Video() })
+        rail.addView(actionButton("⚙  Settings") { showSettings() })
+        rail.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        rail.addView(text("FAZO VR", 10f, 0xFF6F9DB3.toInt(), true))
+        workspace.addView(rail, LinearLayout.LayoutParams(dp(142), -1))
+
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(2), dp(2), dp(2))
+        }
+        val welcome = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(13), dp(8), dp(13), dp(8))
+            setBackgroundColor(0xFF17364A.toInt())
+        }
+        welcome.addView(text("Welcome to your space", 20f, Color.WHITE, true))
+        welcome.addView(text("Open apps, play games and explore your virtual desktop.", 11f, 0xFFB8D0DC.toInt()))
+        content.addView(welcome, LinearLayout.LayoutParams(-1, dp(62)))
+
+        content.addView(text("  QUICK ACCESS", 11f, 0xFF80B9C8.toInt(), true).apply {
+            setPadding(0, dp(7), 0, dp(2))
+        })
+        val quick = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        quick.addView(actionButton("🌐  Browser") { openFloatingWeb("https://www.google.com", "Browser") })
+        quick.addView(actionButton("f  Facebook") { openFloatingWeb("https://m.facebook.com", "Facebook") })
+        quick.addView(actionButton("♪  TikTok") { openFloatingWeb("https://www.tiktok.com", "TikTok") })
+        quick.addView(actionButton("✉  Messenger") { openFloatingWeb("https://www.messenger.com", "Messenger") })
+        content.addView(quick)
+
+        content.addView(text("  YOUR APPS & EXPERIENCES", 11f, 0xFF80B9C8.toInt(), true).apply {
+            setPadding(0, dp(5), 0, dp(2))
+        })
+        val experiences = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        experiences.addView(actionButton("▣  All Apps") { showAppLibrary() })
+        experiences.addView(actionButton("🎮  Game Center") { showGames() })
+        experiences.addView(actionButton("🎥  VR Cinema") { choose360Video() })
+        experiences.addView(actionButton("✋  Hand Control") { showHandTrackingInfo() })
+        content.addView(experiences)
+
+        content.addView(text("  DESKTOP WINDOWS", 11f, 0xFF80B9C8.toInt(), true).apply {
+            setPadding(0, dp(5), 0, dp(2))
+        })
+        val windows = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        windows.addView(actionButton("＋  New Browser Window") { openFloatingWeb("https://www.google.com", "Browser") })
+        windows.addView(actionButton("▣  Open App Library") { showAppLibrary() })
+        windows.addView(actionButton("⟳  Recenter View") { renderer.recenter() })
+        content.addView(windows)
+
+        val note = text("Tip: open multiple windows, drag their title bars to move them, and use the bottom-right corner to resize.", 10f, 0xFF91AEBE.toInt())
+        note.setPadding(dp(4), dp(5), dp(4), 0)
+        content.addView(note)
+        workspace.addView(content, LinearLayout.LayoutParams(0, -1, 1f))
+        launcherPanel.addView(workspace, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        // Persistent universal dock at the bottom, similar to the Quest system bar.
+        val dock = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            setBackgroundColor(0xFF172B3B.toInt())
+        }
+        dock.addView(text("FAZO", 12f, 0xFF7FE0D0.toInt(), true), LinearLayout.LayoutParams(dp(54), dp(40)))
+        dock.addView(actionButton("Home") { launcherPanel.visibility = View.VISIBLE; homeButton.visibility = View.GONE })
+        dock.addView(actionButton("Apps") { showAppLibrary() })
+        dock.addView(actionButton("Browser") { openFloatingWeb("https://www.google.com", "Browser") })
+        dock.addView(actionButton("VR / 3D") { renderer.setStereoEnabled(!renderer.isStereoEnabled()) })
+        dock.addView(text("  Phone VR • Head tracking • Gamepad", 9f, 0xFF91AEBE.toInt()))
+        launcherPanel.addView(dock)
+
+        root.addView(launcherPanel, FrameLayout.LayoutParams(-1, -1).apply {
+            setMargins(dp(8), dp(8), dp(8), dp(8))
+        })
 
         homeButton = tile("FAZO HOME") {
             launcherPanel.visibility = View.VISIBLE
