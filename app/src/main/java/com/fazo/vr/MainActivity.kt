@@ -141,13 +141,11 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 
         val footer = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         footer.addView(label("FAZO VR  •  Phone VR Experience").apply { textSize = 10f }, LinearLayout.LayoutParams(0, dp(38), 1f))
-        footer.addView(tile(if (renderer.isStereoEnabled()) "2D View" else "VR / 3D View") {
+        val stereoButton = tile(if (renderer.isStereoEnabled()) "2D View" else "VR / 3D View") {
             renderer.setStereoEnabled(!renderer.isStereoEnabled())
-            launcherPanel.removeView(footer)
-            footer.addView(tile(if (renderer.isStereoEnabled()) "2D View" else "VR / 3D View") {
-                renderer.setStereoEnabled(!renderer.isStereoEnabled())
-            }, LinearLayout.LayoutParams(dp(120), dp(42)))
-        }, LinearLayout.LayoutParams(dp(120), dp(42)))
+            (it as? Button)?.text = if (renderer.isStereoEnabled()) "2D View" else "VR / 3D View"
+        }
+        footer.addView(stereoButton, LinearLayout.LayoutParams(dp(120), dp(42)))
         footer.addView(tile("Hide") {
             launcherPanel.visibility = View.GONE
             homeButton.visibility = View.VISIBLE
