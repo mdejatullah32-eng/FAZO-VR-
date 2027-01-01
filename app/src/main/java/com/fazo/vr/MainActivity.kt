@@ -93,42 +93,79 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     }
 
     private fun buildLauncher() {
+        // Quest-inspired system dashboard: compact floating home dock over the 3D room.
         launcherPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(14), dp(18), dp(14))
-            setBackgroundColor(0xE6091725.toInt())
+            setBackgroundColor(0xE90A1725.toInt())
+            elevation = dp(18).toFloat()
         }
-        val title = TextView(this).apply {
-            text = "FAZO VR  •  HOME"
-            textSize = 25f; setTextColor(Color.WHITE); gravity = Gravity.CENTER_VERTICAL
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
-        launcherPanel.addView(title)
-        launcherPanel.addView(label("IMMERSIVE VR LOUNGE  •  3DoF HEAD TRACKING").apply { textSize = 13f })
-        launcherPanel.addView(label("Explore apps, games, cinema and your virtual space").apply { textSize = 12f })
+        val titleBlock = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        titleBlock.addView(TextView(this).apply {
+            text = "FAZO  VR"
+            textSize = 25f
+            setTextColor(Color.WHITE)
+            setTypeface(null, android.graphics.Typeface.BOLD)
+        })
+        titleBlock.addView(label("HOME  •  IMMERSIVE SPACE  •  3DoF").apply { textSize = 11f })
+        header.addView(titleBlock, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(tile("⟳ Recenter") { renderer.recenter() }, LinearLayout.LayoutParams(dp(116), dp(46)))
+        launcherPanel.addView(header)
+
+        launcherPanel.addView(label("QUICK LAUNCH").apply {
+            textSize = 11f
+            setPadding(0, dp(8), 0, dp(2))
+        })
         val apps = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        apps.addView(tile("🌐 Browser") { openFloatingWeb("https://www.google.com", "Browser") })
         apps.addView(tile("Facebook") { openFloatingWeb("https://m.facebook.com", "Facebook") })
         apps.addView(tile("TikTok") { openFloatingWeb("https://www.tiktok.com", "TikTok") })
         apps.addView(tile("Messenger") { openFloatingWeb("https://www.messenger.com", "Messenger") })
-        apps.addView(tile("Browser") { openFloatingWeb("https://www.google.com", "Browser") })
         launcherPanel.addView(apps)
+
+        launcherPanel.addView(label("YOUR SPACE").apply {
+            textSize = 11f
+            setPadding(0, dp(7), 0, dp(2))
+        })
         val tools = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        tools.addView(tile("🎮 Games") { showGames() })
+        tools.addView(tile("▦ App Library") { showAppLibrary() })
+        tools.addView(tile("🎮 Gaming") { showGames() })
         tools.addView(tile("🎬 Cinema") { choose360Video() })
-        tools.addView(tile("✋ Hand tracking") { showHandTrackingInfo() })
+        tools.addView(tile("✋ Hand Tracking") { showHandTrackingInfo() })
         tools.addView(tile("⚙ Settings") { showSettings() })
         launcherPanel.addView(tools)
-        val bottom = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        bottom.addView(tile("2D / 3D") {
-            val enabled = !renderer.isStereoEnabled()
-            renderer.setStereoEnabled(enabled)
-        })
-        bottom.addView(tile("Recenter") { renderer.recenter() })
-        bottom.addView(tile("Close Home") { launcherPanel.visibility = View.GONE; homeButton.visibility = View.VISIBLE })
-        launcherPanel.addView(bottom)
-        val params = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP)
-        params.setMargins(dp(12), dp(10), dp(12), 0)
+
+        val footer = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        footer.addView(label("FAZO VR  •  Phone VR Experience").apply { textSize = 10f }, LinearLayout.LayoutParams(0, dp(38), 1f))
+        footer.addView(tile(if (renderer.isStereoEnabled()) "2D View" else "VR / 3D View") {
+            renderer.setStereoEnabled(!renderer.isStereoEnabled())
+            launcherPanel.removeView(footer)
+            footer.addView(tile(if (renderer.isStereoEnabled()) "2D View" else "VR / 3D View") {
+                renderer.setStereoEnabled(!renderer.isStereoEnabled())
+            }, LinearLayout.LayoutParams(dp(120), dp(42)))
+        }, LinearLayout.LayoutParams(dp(120), dp(42)))
+        footer.addView(tile("Hide") {
+            launcherPanel.visibility = View.GONE
+            homeButton.visibility = View.VISIBLE
+        }, LinearLayout.LayoutParams(dp(90), dp(42)))
+        launcherPanel.addView(footer)
+
+        val params = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM
+        )
+        params.setMargins(dp(12), 0, dp(12), dp(12))
         root.addView(launcherPanel, params)
-        homeButton = tile("FAZO HOME") { launcherPanel.visibility = View.VISIBLE; homeButton.visibility = View.GONE }
+
+        homeButton = tile("FAZO HOME") {
+            launcherPanel.visibility = View.VISIBLE
+            homeButton.visibility = View.GONE
+        }
         val homeParams = FrameLayout.LayoutParams(dp(148), dp(54), Gravity.BOTTOM or Gravity.END)
         homeParams.setMargins(0, 0, dp(16), dp(16))
         root.addView(homeButton, homeParams)
