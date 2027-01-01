@@ -379,31 +379,137 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     }
 
     private fun showAppLibrary() {
-        val pm = packageManager
-        val launchable = pm.getInstalledApplications(0).mapNotNull { app ->
-            val launch = pm.getLaunchIntentForPackage(app.packageName)
+        val apps = packageManager.getInstalledApplications(0).mapNotNull { app ->
+            val launch = packageManager.getLaunchIntentForPackage(app.packageName)
             if (launch != null && app.packageName != packageName) {
-                Triple(pm.getApplicationLabel(app).toString(), app.packageName, launch)
+                Triple(packageManager.getApplicationLabel(app).toString(), app.packageName, launch)
             } else null
         }.sortedBy { it.first.lowercase() }
 
-        if (launchable.isEmpty()) {
-            AlertDialog.Builder(this).setTitle("FAZO App Library")
-                .setMessage("No launchable apps were found on this device.")
-                .setPositiveButton("OK", null).show()
-            return
+        // App Library is a real desktop window, not a modal list. It can stay open
+        // beside browser windows and can be moved/minimized/closed like the other panels.
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xFF0B1926.toInt())
+            elevation = dp(16).toFloat()
         }
+        val titleBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), 0, dp(4), 0)
+            setBackgroundColor(0xFF126A70.toInt())
+        }
+        titleBar.addView(TextView(this).apply {
+            text = "▦  FAZO APP LIBRARY"
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            gravity = Gravity.CENTER_VERTICAL
+        }, LinearLayout.LayoutParams(0, dp(46), 1f))
+        val minimize = Button(this).apply {
+            text = "−"; isAllCaps = false; setTextColor(Color.WHITE)
+            setBackgroundColor(0xFF126A70.toInt())
+            setOnClickListener { card.visibility = View.GONE }
+        }
+        val close = Button(this).apply {
+            text = "×"; isAllCaps = false; setTextColor(Color.WHITE)
+            setBackgroundColor(0xFF9D3434.toInt())
+            setOnClickListener { closeFloatingWindow(card) }
+        }
+        titleBar.addView(minimize, LinearLayout.LayoutParams(dp(42), dp(42)))
+        titleBar.addView(close, LinearLayout.LayoutParams(dp(42), dp(42)))
+        card.addView(titleBar)
 
-        val names = launchable.map { "▣  ${it.first}" }.toTypedArray()
-        AlertDialog.Builder(this).setTitle("FAZO App Library")
-            .setItems(names) { _, which ->
-                try { startActivity(launchable[which].third) } catch (_: Exception) {
-                    AlertDialog.Builder(this).setMessage("This app could not be opened.")
-                        .setPositiveButton("OK", null).show()
+        val search = android.widget.EditText(this).apply {
+            hint = "Search installed apps..."
+            setSingleLine(true)
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            setHintTextColor(0xFF8BA6B8.toInt())
+            setPadding(dp(12), 0, dp(12), 0)
+            setBackgroundColor(0xFF172D3D.toInt())
+        }
+        val searchParams = LinearLayout.LayoutParams(-1, dp(46))
+        searchParams.setMargins(dp(10), dp(9), dp(10), dp(5))
+        card.addView(search, searchParams)
+
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8), dp(4), dp(8), dp(8))
+        }
+        val scroll = ScrollView(this).apply { isFillViewport = true; addView(list) }
+        card.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        fun renderApps(query: String) {
+            list.removeAllViews()
+            val filtered = apps.filter { it.first.contains(query, ignoreCase = true) }
+            if (filtered.isEmpty()) {
+                list.addView(TextView(this).apply {
+                    text = if (apps.isEmpty()) "No launchable apps found on this device." else "No apps match your search."
+                    textSize = 13f; setTextColor(0xFFB7C9D5.toInt())
+                    setPadding(dp(12), dp(18), dp(12), dp(18))
+                })
+            } else {
+                filtered.forEach { app ->
+                    val item = Button(this).apply {
+                        text = "▣   ${app.first}"
+                        textSize = 13f
+                        isAllCaps = false
+                        gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                        setTextColor(Color.WHITE)
+                        setBackgroundColor(0xFF17364A.toInt())
+                        setPadding(dp(14), 0, dp(10), 0)
+                        setOnClickListener {
+                            try { startActivity(app.third) }
+                            catch (_: Exception) {
+                                AlertDialog.Builder(this@MainActivity)
+                                    .setMessage("This app could not be opened.")
+                                    .setPositiveButton("OK", null).show()
+                            }
+                        }
+                    }
+                    val params = LinearLayout.LayoutParams(-1, dp(48))
+                    params.setMargins(dp(2), dp(3), dp(2), dp(3))
+                    list.addView(item, params)
                 }
             }
-            .setNegativeButton("Close", null)
-            .show()
+        }
+        renderApps("")
+        search.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { renderApps(s?.toString().orEmpty()) }
+            override fun afterTextChanged(s: android.text.Editable?) = Unit
+        })
+
+        val width = (resources.displayMetrics.widthPixels * 0.72f).toInt().coerceAtLeast(dp(250))
+        val height = (resources.displayMetrics.heightPixels * 0.72f).toInt().coerceAtLeast(dp(260))
+        val params = FrameLayout.LayoutParams(width, height, Gravity.TOP or Gravity.START)
+        params.leftMargin = dp(38)
+        params.topMargin = dp(62)
+        root.addView(card, params)
+        floatingWindows.add(card)
+
+        var downX = 0f
+        var downY = 0f
+        var startLeft = params.leftMargin
+        var startTop = params.topMargin
+        titleBar.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    root.bringChildToFront(card)
+                    downX = event.rawX; downY = event.rawY
+                    startLeft = params.leftMargin; startTop = params.topMargin
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    params.leftMargin = (startLeft + event.rawX - downX).toInt().coerceIn(0, (root.width - card.width).coerceAtLeast(0))
+                    params.topMargin = (startTop + event.rawY - downY).toInt().coerceIn(0, (root.height - card.height).coerceAtLeast(0))
+                    card.layoutParams = params
+                    true
+                }
+                else -> false
+            }
+        }
     }
 
     private fun showGames() {
