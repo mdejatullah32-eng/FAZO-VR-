@@ -55,6 +55,10 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private var handExecutor: java.util.concurrent.ExecutorService? = null
     private var handDialog: AlertDialog? = null
     private var handStatus: TextView? = null
+    private var handCursor: TextView? = null
+    private var handControlPanel: LinearLayout? = null
+    @Volatile private var wasPinching = false
+    private val sceneMotionEstimator = SceneMotionEstimator()
     private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startHandTrackingPreview() else AlertDialog.Builder(this).setMessage("Camera permission is needed for hand gesture detection.").setPositiveButton("OK", null).show()
     }
@@ -533,49 +537,137 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         else cameraPermission.launch(android.Manifest.permission.CAMERA)
     }
 
+    /** Independent hand-control implementation inspired by Batash VR's interaction ideas. */
     private fun startHandTrackingPreview() {
-        val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8), dp(8), dp(8), dp(8)); setBackgroundColor(0xFF071521.toInt()) }
-        val preview = PreviewView(this).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
-        handStatus = label("Starting camera hand detector…")
-        layout.addView(preview, LinearLayout.LayoutParams(-1, 0, 1f))
-        layout.addView(handStatus, LinearLayout.LayoutParams(-1, dp(44)))
-        handDialog = AlertDialog.Builder(this).setTitle("FAZO Hand Tracking • Beta").setView(layout).setNegativeButton("Stop") { _, _ -> stopHandTracking() }.create()
-        handDialog?.setOnDismissListener { stopHandTracking() }; handDialog?.show()
+        if (handLandmarker != null) return
+        handControlPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(6), dp(8), dp(6))
+            setBackgroundColor(0xE8172D3D.toInt())
+            elevation = dp(18).toFloat()
+        }
+        handStatus = TextView(this).apply {
+            text = "Starting hand control…"; textSize = 12f
+            setTextColor(Color.WHITE); gravity = Gravity.CENTER_VERTICAL
+        }
+        handControlPanel!!.addView(handStatus, LinearLayout.LayoutParams(0, dp(42), 1f))
+        handControlPanel!!.addView(Button(this).apply {
+            text = "Stop"; isAllCaps = false
+            setOnClickListener { stopHandTracking() }
+        }, LinearLayout.LayoutParams(dp(76), dp(42)))
+        val panelParams = FrameLayout.LayoutParams(dp(310), dp(54), Gravity.TOP or Gravity.END)
+        panelParams.setMargins(0, dp(12), dp(12), 0)
+        root.addView(handControlPanel, panelParams)
+
+        if (handCursor == null) {
+            handCursor = TextView(this).apply {
+                text = "●"; textSize = 30f; setTextColor(0xFF65F4DF.toInt())
+                gravity = Gravity.CENTER; elevation = dp(30).toFloat()
+                visibility = View.INVISIBLE; isClickable = false; isFocusable = false
+            }
+            root.addView(handCursor, FrameLayout.LayoutParams(dp(42), dp(42)))
+        }
+        handCursor?.visibility = View.INVISIBLE
+        wasPinching = false
+        sceneMotionEstimator.reset()
+
         try {
-            val base = com.google.mediapipe.tasks.core.BaseOptions.builder().setModelAssetPath("hand_landmarker.task").build()
-            val options = HandLandmarker.HandLandmarkerOptions.builder().setBaseOptions(base).setRunningMode(RunningMode.IMAGE).setNumHands(2).setMinHandDetectionConfidence(0.55f).setMinHandPresenceConfidence(0.5f).setMinTrackingConfidence(0.5f).build()
+            val base = com.google.mediapipe.tasks.core.BaseOptions.builder()
+                .setModelAssetPath("hand_landmarker.task").build()
+            val options = HandLandmarker.HandLandmarkerOptions.builder()
+                .setBaseOptions(base).setRunningMode(RunningMode.IMAGE).setNumHands(1)
+                .setMinHandDetectionConfidence(0.55f).setMinHandPresenceConfidence(0.5f)
+                .setMinTrackingConfidence(0.5f).build()
             handLandmarker = HandLandmarker.createFromOptions(this, options)
             val providerFuture = ProcessCameraProvider.getInstance(this)
             providerFuture.addListener({
                 try {
                     val provider = providerFuture.get()
-                    val cameraPreview = Preview.Builder().build().also { it.setSurfaceProvider(preview.surfaceProvider) }
-                    val analysis = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
+                    val analysis = ImageAnalysis.Builder()
+                        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
                     handExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
                     analysis.setAnalyzer(handExecutor!!) { image ->
+                        var bitmap: android.graphics.Bitmap? = null
                         try {
-                            val bitmap = image.toBitmap()
+                            bitmap = image.toBitmap()
+                            if (rotationSensor == null) {
+                                sceneMotionEstimator.update(bitmap)?.let { shift ->
+                                    renderer.addCameraMotion(shift.first, shift.second)
+                                }
+                            }
                             val result = handLandmarker?.detect(BitmapImageBuilder(bitmap).build())
-                            val pinch = result?.landmarks()?.any { points ->
-                                if (points.size > 8) { val dx = points[4].x() - points[8].x(); val dy = points[4].y() - points[8].y(); kotlin.math.sqrt(dx * dx + dy * dy) < 0.055f } else false
-                            } ?: false
+                            val points = result?.landmarks()?.firstOrNull()
+                            val indexTip = points?.getOrNull(8)
+                            val thumbTip = points?.getOrNull(4)
+                            val pinch = if (indexTip != null && thumbTip != null) {
+                                val dx = indexTip.x() - thumbTip.x()
+                                val dy = indexTip.y() - thumbTip.y()
+                                kotlin.math.sqrt(dx * dx + dy * dy) < 0.060f
+                            } else false
                             val count = result?.landmarks()?.size ?: 0
-                            runOnUiThread { handStatus?.text = if (count == 0) "No hand detected • show palm to camera" else "Hands: " + count + " • " + if (pinch) "PINCH detected" else "Open hand detected" }
-                            bitmap.recycle()
-                        } catch (_: Exception) { runOnUiThread { handStatus?.text = "Processing camera frame…" } } finally { image.close() }
+                            val shouldClick = pinch && !wasPinching
+                            wasPinching = pinch
+                            if (indexTip != null) {
+                                val cursorX = ((1f - indexTip.x()) * root.width).coerceIn(0f, root.width.toFloat())
+                                val cursorY = (indexTip.y() * root.height).coerceIn(0f, root.height.toFloat())
+                                runOnUiThread {
+                                    handCursor?.visibility = View.VISIBLE
+                                    handCursor?.let { cursor ->
+                                        val p = cursor.layoutParams as FrameLayout.LayoutParams
+                                        p.leftMargin = (cursorX - dp(21)).toInt()
+                                        p.topMargin = (cursorY - dp(21)).toInt()
+                                        cursor.layoutParams = p
+                                    }
+                                    handStatus?.text = if (pinch) "PINCH • Click" else "Hand detected • Pinch to click"
+                                    if (shouldClick) dispatchHandTap(cursorX, cursorY)
+                                }
+                            } else {
+                                runOnUiThread {
+                                    handCursor?.visibility = View.INVISIBLE
+                                    handStatus?.text = if (count == 0) "Show one hand to the back camera" else "Finding fingertip…"
+                                }
+                            }
+                        } catch (_: Exception) {
+                            runOnUiThread { handStatus?.text = "Hand tracking is recovering…" }
+                        } finally {
+                            bitmap?.recycle()
+                            image.close()
+                        }
                     }
-                    provider.unbindAll(); provider.bindToLifecycle(this, CameraSelector.DEFAULT_FRONT_CAMERA, cameraPreview, analysis)
-                } catch (e: Exception) { handStatus?.text = "Camera unavailable: " + e.localizedMessage }
+                    provider.unbindAll()
+                    // Rear camera looks outward through a VR headset camera opening.
+                    provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, analysis)
+                } catch (e: Exception) {
+                    handStatus?.text = "Camera unavailable: " + (e.localizedMessage ?: "unknown error")
+                }
             }, mainExecutor)
-        } catch (e: Exception) { handStatus?.text = "Model initialization failed: " + e.localizedMessage }
+        } catch (e: Exception) {
+            handStatus?.text = "Hand model could not start: " + (e.localizedMessage ?: "unknown error")
+        }
+    }
+
+    private fun dispatchHandTap(x: Float, y: Float) {
+        val now = android.os.SystemClock.uptimeMillis()
+        val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0)
+        val up = MotionEvent.obtain(now, now + 45, MotionEvent.ACTION_UP, x, y, 0)
+        root.dispatchTouchEvent(down)
+        root.dispatchTouchEvent(up)
+        down.recycle()
+        up.recycle()
     }
 
     private fun stopHandTracking() {
         try { ProcessCameraProvider.getInstance(this).get().unbindAll() } catch (_: Exception) { }
         handExecutor?.shutdownNow(); handExecutor = null
-        handLandmarker?.close(); handLandmarker = null; handStatus = null
+        handLandmarker?.close(); handLandmarker = null
+        wasPinching = false
+        handCursor?.visibility = View.INVISIBLE
+        handControlPanel?.let { root.removeView(it) }
+        handControlPanel = null
+        handStatus = null
+        sceneMotionEstimator.reset()
     }
-
 
     private fun showSettings() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }

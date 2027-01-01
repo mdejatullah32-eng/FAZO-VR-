@@ -22,6 +22,8 @@ class RoomRenderer : GLSurfaceView.Renderer {
     @Volatile private var dragPitch = 0f
     @Volatile private var gamepadYaw = 0f
     @Volatile private var gamepadPitch = 0f
+    @Volatile private var cameraYaw = 0f
+    @Volatile private var cameraPitch = 0f
     @Volatile private var yawOrigin = 0f
     @Volatile private var pitchOrigin = 0f
     @Volatile private var stereo = false
@@ -100,8 +102,8 @@ class RoomRenderer : GLSurfaceView.Renderer {
         val projection = FloatArray(16)
         Matrix.perspectiveM(projection, 0, 68f, width.toFloat() / height.coerceAtLeast(1), 0.1f, 30f)
 
-        val yaw = sensorYaw - yawOrigin + dragYaw + gamepadYaw
-        val pitch = (sensorPitch - pitchOrigin + dragPitch + gamepadPitch).coerceIn(-1.1f, 1.1f)
+        val yaw = sensorYaw - yawOrigin + dragYaw + gamepadYaw + cameraYaw
+        val pitch = (sensorPitch - pitchOrigin + dragPitch + gamepadPitch + cameraPitch).coerceIn(-1.1f, 1.1f)
         val rightX = cos(yaw) * eyeOffset
         val rightZ = sin(yaw) * eyeOffset
         val dirX = sin(yaw)
@@ -162,6 +164,12 @@ class RoomRenderer : GLSurfaceView.Renderer {
         GLES20.glEnableVertexAttribArray(a); GLES20.glEnableVertexAttribArray(b); GLES20.glVertexAttribPointer(a,3,GLES20.GL_FLOAT,false,0,p); GLES20.glVertexAttribPointer(b,2,GLES20.GL_FLOAT,false,0,uv)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES,0,videoCount); GLES20.glDisableVertexAttribArray(a); GLES20.glDisableVertexAttribArray(b)
     }
+    /** Low-rate rear-camera motion fallback for devices without a gyroscope. */
+    fun addCameraMotion(pixelDx: Float, pixelDy: Float) {
+        cameraYaw = (cameraYaw - pixelDx * 0.0035f).coerceIn(-1.25f, 1.25f)
+        cameraPitch = (cameraPitch + pixelDy * 0.0030f).coerceIn(-0.8f, 0.8f)
+    }
+
     fun setSensorOrientation(yaw: Float, pitch: Float) {
         sensorYaw = -yaw
         sensorPitch = pitch
@@ -197,6 +205,8 @@ class RoomRenderer : GLSurfaceView.Renderer {
         dragPitch = 0f
         gamepadYaw = 0f
         gamepadPitch = 0f
+        cameraYaw = 0f
+        cameraPitch = 0f
     }
 
     fun resetView() {

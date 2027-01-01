@@ -44,3 +44,18 @@ gradle --no-daemon :app:assembleDebug
 The GitHub Actions workflow downloads the MediaPipe hand-landmarker model, builds the debug APK, verifies the output and uploads the APK as an artifact.
 
 APK output: `app/build/outputs/apk/debug/app-debug.apk`
+
+
+## Batash VR-inspired interaction work
+
+FAZO VR is independently implemented and is not a copy or modified build of Batash VR.
+The hand-first interaction and sensorless head-look goals were inspired by **Batash VR by P-Tanjim**:
+https://github.com/P-Tanjim/batash-vr
+
+Current implementation milestone:
+- Rear-camera MediaPipe hand landmark tracking without a blocking camera preview.
+- Index-finger cursor overlay and pinch-edge click dispatch into FAZO's app/window UI.
+- A low-resolution scene-motion estimator that provides a gyro-free head-look fallback when no rotation sensor is available.
+- Camera access starts only when the user enables Hand Control and is released when stopped or when the app leaves the foreground.
+
+The camera-motion fallback is an early implementation, not validated 6DoF tracking. Hand accuracy, camera orientation and interaction latency still require real-device testing.
