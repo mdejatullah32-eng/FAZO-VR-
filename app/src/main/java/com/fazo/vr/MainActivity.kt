@@ -203,6 +203,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 
 
     private var floatingCount = 0
+    private val floatingWindows = mutableListOf<View>()
 
     private fun openFloatingWeb(url: String, name: String) {
         val card = LinearLayout(this).apply {
@@ -230,7 +231,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         val close = Button(this).apply {
             text = "×"; isAllCaps = false; setTextColor(Color.WHITE)
             setBackgroundColor(0xFF9D3434.toInt())
-            setOnClickListener { root.removeView(card); (card.getChildAt(1) as? WebView)?.apply { stopLoading(); destroy() } }
+            setOnClickListener { floatingWindows.remove(card); root.removeView(card); (card.getChildAt(1) as? WebView)?.apply { stopLoading(); destroy() } }
         }
         bar.addView(minimize, LinearLayout.LayoutParams(dp(44), dp(42)))
         bar.addView(close, LinearLayout.LayoutParams(dp(44), dp(42)))
@@ -258,10 +259,11 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         p.leftMargin = dp(18) + offset
         p.topMargin = dp(70) + offset
         root.addView(card, p)
+        floatingWindows.add(card)
         var downX = 0f; var downY = 0f; var startLeft = p.leftMargin; var startTop = p.topMargin
         bar.setOnTouchListener { _, event ->
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { downX=event.rawX; downY=event.rawY; startLeft=p.leftMargin; startTop=p.topMargin; true }
+                MotionEvent.ACTION_DOWN -> { root.bringChildToFront(card); downX=event.rawX; downY=event.rawY; startLeft=p.leftMargin; startTop=p.topMargin; true }
                 MotionEvent.ACTION_MOVE -> {
                     p.leftMargin = (startLeft + event.rawX-downX).toInt().coerceIn(0, (root.width-card.width).coerceAtLeast(0))
                     p.topMargin = (startTop + event.rawY-downY).toInt().coerceIn(0, (root.height-card.height).coerceAtLeast(0))
@@ -470,7 +472,18 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     }
 
     override fun onBackPressed() {
-        if (webPanel != null) closeWeb() else { launcherPanel.visibility = View.VISIBLE; homeButton.visibility = View.GONE }
+        // Close the foremost floating app first, like a desktop/VR window manager.
+        val topWindow = floatingWindows.lastOrNull()
+        if (topWindow != null) {
+            floatingWindows.remove(topWindow)
+            (topWindow.getChildAt(1) as? WebView)?.apply { stopLoading(); destroy() }
+            root.removeView(topWindow)
+        } else if (webPanel != null) {
+            closeWeb()
+        } else {
+            launcherPanel.visibility = View.VISIBLE
+            homeButton.visibility = View.GONE
+        }
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
