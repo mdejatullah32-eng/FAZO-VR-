@@ -2,6 +2,9 @@ package com.fazo.vr
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
+import android.media.MediaPlayer
+import android.net.Uri
 import android.graphics.Color
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -30,6 +33,7 @@ class MainActivity : Activity(), SensorEventListener {
     private var lastY = 0f
     private lateinit var modeButton: Button
     private lateinit var ipdLabel: TextView
+    private var videoPlayer: MediaPlayer? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -84,6 +88,9 @@ class MainActivity : Activity(), SensorEventListener {
             renderer.setStereoEnabled(enabled)
             modeButton.text = if (enabled) "3D VR" else "2D VIEW"
         }
+        controls.addView(controlButton("360 VIDEO") { choose360Video() })
+        controls.addView(controlButton("PAUSE") { videoPlayer?.let { if (it.isPlaying) it.pause() else it.start() } })
+        controls.addView(controlButton("STOP") { stopVideo() })
         controls.addView(modeButton)
         controls.addView(controlButton("RECENTER") { renderer.recenter() })
         controls.addView(controlButton("RESET") { renderer.resetView() })
@@ -147,6 +154,35 @@ class MainActivity : Activity(), SensorEventListener {
             ?: sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
     }
 
+    private fun choose360Video() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "video/*" }
+        @Suppress("DEPRECATION")
+        startActivityForResult(intent, 3601)
+    }
+    @Deprecated("Legacy result callback for compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != 3601 || resultCode != RESULT_OK) return
+        val uri: Uri = data?.data ?: return
+        try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
+        stopVideo()
+        renderer.requestVideoSurface { videoSurface ->
+            runOnUiThread {
+                try {
+                    val player = MediaPlayer(); videoPlayer = player
+                    player.setDataSource(this, uri); player.setSurface(videoSurface)
+                    player.setOnPreparedListener { renderer.showVideo(true); it.start() }
+                    player.setOnErrorListener { _, _, _ -> renderer.showVideo(false); stopVideo(); true }
+                    player.prepareAsync()
+                } catch (_: Exception) { renderer.showVideo(false); stopVideo() }
+            }
+        }
+    }
+    private fun stopVideo() {
+        renderer.showVideo(false)
+        videoPlayer?.let { p -> try { if (p.isPlaying) p.stop() } catch (_: IllegalStateException) { }; p.reset(); p.release() }
+        videoPlayer = null
+    }
     private fun controlButton(label: String, action: () -> Unit): Button =
         Button(this).apply {
             text = label
@@ -176,9 +212,12 @@ class MainActivity : Activity(), SensorEventListener {
 
     override fun onPause() {
         sensors.unregisterListener(this)
+        videoPlayer?.let { if (it.isPlaying) it.pause() }
         surface.onPause()
         super.onPause()
     }
+
+    override fun onDestroy() { stopVideo(); super.onDestroy() }
 
     override fun onSensorChanged(event: SensorEvent) {
         if (event.sensor.type != Sensor.TYPE_GAME_ROTATION_VECTOR &&
