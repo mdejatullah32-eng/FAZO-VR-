@@ -231,7 +231,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         val close = Button(this).apply {
             text = "×"; isAllCaps = false; setTextColor(Color.WHITE)
             setBackgroundColor(0xFF9D3434.toInt())
-            setOnClickListener { floatingWindows.remove(card); root.removeView(card); (card.getChildAt(1) as? WebView)?.apply { stopLoading(); destroy() } }
+            setOnClickListener { closeFloatingWindow(card) }
         }
         bar.addView(minimize, LinearLayout.LayoutParams(dp(44), dp(42)))
         bar.addView(close, LinearLayout.LayoutParams(dp(44), dp(42)))
@@ -283,6 +283,15 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 else -> false
             }
         }
+    }
+
+    private fun closeFloatingWindow(card: View) {
+        floatingWindows.remove(card)
+        val browser = card.getChildAt(1) as? WebView
+        browser?.stopLoading()
+        browser?.loadUrl("about:blank")
+        browser?.destroy()
+        root.removeView(card)
     }
 
     private fun closeWeb() {
@@ -473,11 +482,9 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 
     override fun onBackPressed() {
         // Close the foremost floating app first, like a desktop/VR window manager.
-        val topWindow = floatingWindows.lastOrNull()
+        val topWindow = floatingWindows.lastOrNull { it.visibility == View.VISIBLE }
         if (topWindow != null) {
-            floatingWindows.remove(topWindow)
-            (topWindow.getChildAt(1) as? WebView)?.apply { stopLoading(); destroy() }
-            root.removeView(topWindow)
+            closeFloatingWindow(topWindow)
         } else if (webPanel != null) {
             closeWeb()
         } else {
