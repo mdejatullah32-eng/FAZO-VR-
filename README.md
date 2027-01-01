@@ -45,7 +45,6 @@ The GitHub Actions workflow downloads the MediaPipe hand-landmarker model, build
 
 APK output: `app/build/outputs/apk/debug/app-debug.apk`
 
-
 ## Batash VR-inspired interaction work
 
 FAZO VR is independently implemented and is not a copy or modified build of Batash VR.
@@ -59,3 +58,7 @@ Current implementation milestone:
 - Camera access starts only when the user enables Hand Control and is released when stopped or when the app leaves the foreground.
 
 The camera-motion fallback is an early implementation, not validated 6DoF tracking. Hand accuracy, camera orientation and interaction latency still require real-device testing.
+
+## Reference study and next milestones
+
+See [docs/BATASH_REFERENCE_STUDY.md](docs/BATASH_REFERENCE_STUDY.md) for the Batash VR feature mapping, implementation boundaries, attribution and engineering priorities. The most important desktop gap identified there is a persistent window shelf for restoring minimized windows.
