@@ -8,12 +8,18 @@ import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
+import kotlin.math.cos
+import kotlin.math.sin
 
 class RoomRenderer : GLSurfaceView.Renderer {
     @Volatile private var sensorYaw = 0f
     @Volatile private var sensorPitch = 0f
     @Volatile private var dragYaw = 0f
     @Volatile private var dragPitch = 0f
+    @Volatile private var yawOrigin = 0f
+    @Volatile private var pitchOrigin = 0f
+    @Volatile private var stereo = false
+
     private val projection = FloatArray(16)
     private val view = FloatArray(16)
     private val model = FloatArray(16)
@@ -51,21 +57,51 @@ class RoomRenderer : GLSurfaceView.Renderer {
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
         GLES20.glViewport(0, 0, width, height.coerceAtLeast(1))
-        Matrix.perspectiveM(projection, 0, 72f, width.toFloat() / height.coerceAtLeast(1), 0.1f, 30f)
+        Matrix.perspectiveM(projection, 0, 68f, width.toFloat() / height.coerceAtLeast(1), 0.1f, 30f)
     }
 
     override fun onDrawFrame(gl: GL10?) {
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
-        GLES20.glUseProgram(program)
-        val yaw = sensorYaw + dragYaw
-        val pitch = (sensorPitch + dragPitch).coerceIn(-1.1f, 1.1f)
-        Matrix.setLookAtM(view, 0, 0f, 0f, 0f,
-            kotlin.math.sin(yaw), kotlin.math.sin(pitch), -kotlin.math.cos(yaw), 0f, 1f, 0f)
+        if (stereo) {
+            val half = (surfaceWidth() / 2).coerceAtLeast(1)
+            val height = surfaceHeight().coerceAtLeast(1)
+            drawEye(0, 0, half, height, -0.032f)
+            drawEye(half, 0, half, height, 0.032f)
+        } else {
+            drawEye(0, 0, surfaceWidth().coerceAtLeast(1), surfaceHeight().coerceAtLeast(1), 0f)
+        }
+    }
+
+    // GLSurface dimensions are updated in onSurfaceChanged.
+    @Volatile private var viewportWidth = 1
+    @Volatile private var viewportHeight = 1
+    private fun surfaceWidth() = viewportWidth
+    private fun surfaceHeight() = viewportHeight
+
+    private fun drawEye(x: Int, y: Int, width: Int, height: Int, eyeOffset: Float) {
+        GLES20.glViewport(x, y, width, height)
+        Matrix.perspectiveM(projection, 0, 68f, width.toFloat() / height.coerceAtLeast(1), 0.1f, 30f)
+
+        val yaw = sensorYaw - yawOrigin + dragYaw
+        val pitch = (sensorPitch - pitchOrigin + dragPitch).coerceIn(-1.1f, 1.1f)
+        val rightX = cos(yaw) * eyeOffset
+        val rightZ = sin(yaw) * eyeOffset
+        val dirX = sin(yaw)
+        val dirY = sin(pitch)
+        val dirZ = -cos(yaw)
+        Matrix.setLookAtM(
+            view, 0,
+            rightX, 0f, rightZ,
+            rightX + dirX, dirY, rightZ + dirZ,
+            0f, 1f, 0f
+        )
         Matrix.setIdentityM(model, 0)
         Matrix.multiplyMM(mvp, 0, view, 0, model, 0)
         Matrix.multiplyMM(mvp, 0, projection, 0, mvp, 0)
+        GLES20.glUseProgram(program)
         GLES20.glUniformMatrix4fv(mvpHandle, 1, false, mvp, 0)
-        vertices.position(0); colors.position(0)
+        vertices.position(0)
+        colors.position(0)
         GLES20.glEnableVertexAttribArray(posHandle)
         GLES20.glEnableVertexAttribArray(colorHandle)
         GLES20.glVertexAttribPointer(posHandle, 3, GLES20.GL_FLOAT, false, 0, vertices)
@@ -75,10 +111,37 @@ class RoomRenderer : GLSurfaceView.Renderer {
         GLES20.glDisableVertexAttribArray(colorHandle)
     }
 
-    fun setSensorOrientation(yaw: Float, pitch: Float) { sensorYaw = -yaw; sensorPitch = pitch }
+    override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
+        viewportWidth = width.coerceAtLeast(1)
+        viewportHeight = height.coerceAtLeast(1)
+        GLES20.glViewport(0, 0, viewportWidth, viewportHeight)
+    }
+
+    fun setSensorOrientation(yaw: Float, pitch: Float) {
+        sensorYaw = -yaw
+        sensorPitch = pitch
+    }
+
     fun drag(dx: Float, dy: Float) {
         dragYaw -= dx * 0.004f
         dragPitch = (dragPitch - dy * 0.004f).coerceIn(-1.1f, 1.1f)
+    }
+
+    fun setStereoEnabled(enabled: Boolean) { stereo = enabled }
+    fun isStereoEnabled(): Boolean = stereo
+
+    fun recenter() {
+        yawOrigin = sensorYaw
+        pitchOrigin = sensorPitch
+        dragYaw = 0f
+        dragPitch = 0f
+    }
+
+    fun resetView() {
+        yawOrigin = 0f
+        pitchOrigin = 0f
+        dragYaw = 0f
+        dragPitch = 0f
     }
 
     private fun buildRoom() {
@@ -97,8 +160,10 @@ class RoomRenderer : GLSurfaceView.Renderer {
         )
         val c = FloatArray(36 * 4)
         for (f in 0..5) for (v in 0..5) for (k in 0..3) c[(f * 6 + v) * 4 + k] = face[f][k]
-        vertices = ByteBuffer.allocateDirect(p.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().put(p).also { it.position(0) }
-        colors = ByteBuffer.allocateDirect(c.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().put(c).also { it.position(0) }
+        vertices = ByteBuffer.allocateDirect(p.size * 4).order(ByteOrder.nativeOrder())
+            .asFloatBuffer().put(p).also { it.position(0) }
+        colors = ByteBuffer.allocateDirect(c.size * 4).order(ByteOrder.nativeOrder())
+            .asFloatBuffer().put(c).also { it.position(0) }
     }
 
     private fun linkProgram(vs: String, fs: String): Int {
@@ -114,12 +179,14 @@ class RoomRenderer : GLSurfaceView.Renderer {
         val vertex = compile(GLES20.GL_VERTEX_SHADER, vs)
         val fragment = compile(GLES20.GL_FRAGMENT_SHADER, fs)
         val result = GLES20.glCreateProgram()
-        GLES20.glAttachShader(result, vertex); GLES20.glAttachShader(result, fragment)
+        GLES20.glAttachShader(result, vertex)
+        GLES20.glAttachShader(result, fragment)
         GLES20.glLinkProgram(result)
         val status = IntArray(1)
         GLES20.glGetProgramiv(result, GLES20.GL_LINK_STATUS, status, 0)
         check(status[0] == GLES20.GL_TRUE) { GLES20.glGetProgramInfoLog(result) }
-        GLES20.glDeleteShader(vertex); GLES20.glDeleteShader(fragment)
+        GLES20.glDeleteShader(vertex)
+        GLES20.glDeleteShader(fragment)
         return result
     }
 }
