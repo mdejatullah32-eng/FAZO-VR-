@@ -88,10 +88,10 @@ class MainActivity : Activity(), SensorEventListener {
         launcherPanel.addView(title)
         launcherPanel.addView(label("Your virtual space • 3DoF motion tracking"))
         val apps = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        apps.addView(tile("Facebook") { openWeb("https://m.facebook.com", "Facebook") })
-        apps.addView(tile("TikTok") { openWeb("https://www.tiktok.com", "TikTok") })
-        apps.addView(tile("Messenger") { openWeb("https://www.messenger.com", "Messenger") })
-        apps.addView(tile("Browser") { openWeb("https://www.google.com", "Browser") })
+        apps.addView(tile("Facebook") { openFloatingWeb("https://m.facebook.com", "Facebook") })
+        apps.addView(tile("TikTok") { openFloatingWeb("https://www.tiktok.com", "TikTok") })
+        apps.addView(tile("Messenger") { openFloatingWeb("https://www.messenger.com", "Messenger") })
+        apps.addView(tile("Browser") { openFloatingWeb("https://www.google.com", "Browser") })
         launcherPanel.addView(apps)
         val tools = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         tools.addView(tile("🎮 Games") { showGames() })
@@ -145,7 +145,88 @@ class MainActivity : Activity(), SensorEventListener {
         launcherPanel.visibility = View.GONE
     }
 
-    private fun closeWeb() {
+
+    private var floatingCount = 0
+
+    private fun openFloatingWeb(url: String, name: String) {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xFF071521.toInt())
+            elevation = dp(12).toFloat()
+        }
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(0xFF126A70.toInt())
+        }
+        val heading = TextView(this).apply {
+            text = "  $name"
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        bar.addView(heading, LinearLayout.LayoutParams(0, dp(42), 1f))
+        val minimize = Button(this).apply {
+            text = "−"; isAllCaps = false; setTextColor(Color.WHITE)
+            setBackgroundColor(0xFF126A70.toInt())
+            setOnClickListener { card.visibility = View.GONE }
+        }
+        val close = Button(this).apply {
+            text = "×"; isAllCaps = false; setTextColor(Color.WHITE)
+            setBackgroundColor(0xFF9D3434.toInt())
+            setOnClickListener { root.removeView(card) }
+        }
+        bar.addView(minimize, LinearLayout.LayoutParams(dp(44), dp(42)))
+        bar.addView(close, LinearLayout.LayoutParams(dp(44), dp(42)))
+        card.addView(bar)
+        val browser = WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.javaScriptCanOpenWindowsAutomatically = false
+            webViewClient = WebViewClient()
+            webChromeClient = WebChromeClient()
+            loadUrl(url)
+        }
+        card.addView(browser, LinearLayout.LayoutParams(-1, 0, 1f))
+        val resize = TextView(this).apply {
+            text = "Drag title to move  •  Resize from bottom-right"
+            textSize = 10f; gravity = Gravity.CENTER
+            setTextColor(0xFFB9D8E0.toInt())
+            setBackgroundColor(0xFF102B3A.toInt())
+        }
+        card.addView(resize, LinearLayout.LayoutParams(-1, dp(26)))
+        val w = (resources.displayMetrics.widthPixels * 0.78f).toInt().coerceAtLeast(dp(220))
+        val h = (resources.displayMetrics.heightPixels * 0.58f).toInt().coerceAtLeast(dp(220))
+        val p = FrameLayout.LayoutParams(w, h, Gravity.TOP or Gravity.START)
+        val offset = dp(24) * (floatingCount++ % 5)
+        p.leftMargin = dp(18) + offset
+        p.topMargin = dp(70) + offset
+        root.addView(card, p)
+        var downX = 0f; var downY = 0f; var startLeft = p.leftMargin; var startTop = p.topMargin
+        bar.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { downX=event.rawX; downY=event.rawY; startLeft=p.leftMargin; startTop=p.topMargin; true }
+                MotionEvent.ACTION_MOVE -> {
+                    p.leftMargin = (startLeft + event.rawX-downX).toInt().coerceIn(0, (root.width-card.width).coerceAtLeast(0))
+                    p.topMargin = (startTop + event.rawY-downY).toInt().coerceIn(0, (root.height-card.height).coerceAtLeast(0))
+                    card.layoutParams = p; true
+                }
+                else -> false
+            }
+        }
+        resize.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { downX=event.rawX; downY=event.rawY; startLeft=card.width; startTop=card.height; true }
+                MotionEvent.ACTION_MOVE -> {
+                    p.width = (startLeft + event.rawX-downX).toInt().coerceIn(dp(220), root.width-p.leftMargin)
+                    p.height = (startTop + event.rawY-downY).toInt().coerceIn(dp(180), root.height-p.topMargin)
+                    card.layoutParams = p; true
+                }
+                else -> false
+            }
+        }
+    }
+\n    private fun closeWeb() {
         webView?.stopLoading(); webView?.destroy(); webView = null
         webPanel?.let { root.removeView(it) }; webPanel = null
         launcherPanel.visibility = View.VISIBLE
