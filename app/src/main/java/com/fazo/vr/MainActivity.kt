@@ -12,7 +12,6 @@ import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarkerOptions
 import android.app.AlertDialog
-import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -50,6 +49,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private var videoPlayer: MediaPlayer? = null
     private lateinit var root: FrameLayout
     private lateinit var launcherPanel: LinearLayout
+    private lateinit var homeButton: Button
     private var webPanel: LinearLayout? = null
     private var webView: WebView? = null
     private var handLandmarker: HandLandmarker? = null
@@ -122,11 +122,16 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             renderer.setStereoEnabled(enabled)
         })
         bottom.addView(tile("Recenter") { renderer.recenter() })
-        bottom.addView(tile("Close Home") { launcherPanel.visibility = View.GONE })
+        bottom.addView(tile("Close Home") { launcherPanel.visibility = View.GONE; homeButton.visibility = View.VISIBLE })
         launcherPanel.addView(bottom)
         val params = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP)
         params.setMargins(dp(12), dp(10), dp(12), 0)
         root.addView(launcherPanel, params)
+        homeButton = tile("FAZO HOME") { launcherPanel.visibility = View.VISIBLE; homeButton.visibility = View.GONE }
+        val homeParams = FrameLayout.LayoutParams(dp(132), dp(48), Gravity.BOTTOM or Gravity.END)
+        homeParams.setMargins(0, 0, dp(16), dp(16))
+        root.addView(homeButton, homeParams)
+        homeButton.visibility = View.GONE
     }
 
     private fun label(value: String) = TextView(this).apply {
@@ -327,7 +332,20 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             })
         }
         box.addView(slider)
-        box.addView(label("View mode, head recentering and gamepad look are available from Home. This slider changes virtual camera spacing, not the headset lenses."))
+        box.addView(label("Screen brightness"))
+        box.addView(SeekBar(this).apply {
+            max = 100; progress = 80
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, progress: Int, fromUser: Boolean) {
+                    val params = window.attributes
+                    params.screenBrightness = if (progress == 0) WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE else progress / 100f
+                    window.attributes = params
+                }
+                override fun onStartTrackingTouch(s: SeekBar?) = Unit
+                override fun onStopTrackingTouch(s: SeekBar?) = Unit
+            })
+        })
+        box.addView(label("View mode, head recentering and gamepad look are available from Home. IPD changes virtual camera spacing, not headset lens calibration."))
         AlertDialog.Builder(this).setTitle("FAZO VR Settings").setView(box)
             .setPositiveButton("Recenter") { _, _ -> renderer.recenter() }
             .setNegativeButton("Close", null).show()
@@ -365,7 +383,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     }
 
     override fun onBackPressed() {
-        if (webPanel != null) closeWeb() else launcherPanel.visibility = View.VISIBLE
+        if (webPanel != null) closeWeb() else { launcherPanel.visibility = View.VISIBLE; homeButton.visibility = View.GONE }
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
