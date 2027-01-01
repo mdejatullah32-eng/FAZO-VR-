@@ -28,6 +28,7 @@ class RoomRenderer : GLSurfaceView.Renderer {
     private val mvp = FloatArray(16)
     private lateinit var vertices: FloatBuffer
     private lateinit var colors: FloatBuffer
+    private var vertexCount = 0
     private var program = 0
     private var posHandle = 0
     private var colorHandle = 0
@@ -106,7 +107,7 @@ class RoomRenderer : GLSurfaceView.Renderer {
         GLES20.glEnableVertexAttribArray(colorHandle)
         GLES20.glVertexAttribPointer(posHandle, 3, GLES20.GL_FLOAT, false, 0, vertices)
         GLES20.glVertexAttribPointer(colorHandle, 4, GLES20.GL_FLOAT, false, 0, colors)
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 36)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vertexCount)
         GLES20.glDisableVertexAttribArray(posHandle)
         GLES20.glDisableVertexAttribArray(colorHandle)
     }
@@ -158,21 +159,49 @@ class RoomRenderer : GLSurfaceView.Renderer {
     }
 
     private fun buildRoom() {
-        val p = floatArrayOf(
-            -5f,-3f,-6f, 5f,-3f,-6f, 5f,3f,-6f, -5f,-3f,-6f, 5f,3f,-6f, -5f,3f,-6f,
-            5f,-3f,4f, -5f,-3f,4f, -5f,3f,4f, 5f,-3f,4f, -5f,3f,4f, 5f,3f,4f,
-            -5f,-3f,4f, -5f,-3f,-6f, -5f,3f,-6f, -5f,-3f,4f, -5f,3f,-6f, -5f,3f,4f,
-            5f,-3f,-6f, 5f,-3f,4f, 5f,3f,4f, 5f,-3f,-6f, 5f,3f,4f, 5f,3f,-6f,
-            -5f,-3f,4f, 5f,-3f,4f, 5f,-3f,-6f, -5f,-3f,4f, 5f,-3f,-6f, -5f,-3f,-6f,
-            -5f,3f,-6f, 5f,3f,-6f, 5f,3f,4f, -5f,3f,-6f, 5f,3f,4f, -5f,3f,4f
-        )
-        val face = arrayOf(
-            floatArrayOf(.08f,.18f,.34f,1f), floatArrayOf(.05f,.10f,.20f,1f),
-            floatArrayOf(.08f,.24f,.30f,1f), floatArrayOf(.12f,.14f,.30f,1f),
-            floatArrayOf(.035f,.055f,.09f,1f), floatArrayOf(.025f,.035f,.075f,1f)
-        )
-        val c = FloatArray(36 * 4)
-        for (f in 0..5) for (v in 0..5) for (k in 0..3) c[(f * 6 + v) * 4 + k] = face[f][k]
+        val positions = ArrayList<Float>()
+        val colorData = ArrayList<Float>()
+        fun quad(a: FloatArray, b: FloatArray, c: FloatArray, d: FloatArray, color: FloatArray) {
+            val points = arrayOf(a, b, c, a, c, d)
+            for (point in points) {
+                positions.add(point[0]); positions.add(point[1]); positions.add(point[2])
+                for (channel in 0..3) colorData.add(color[channel])
+            }
+        }
+        fun box(x0: Float, y0: Float, z0: Float, x1: Float, y1: Float, z1: Float, color: FloatArray) {
+            val a = floatArrayOf(x0,y0,z0); val b = floatArrayOf(x1,y0,z0)
+            val c = floatArrayOf(x1,y1,z0); val d = floatArrayOf(x0,y1,z0)
+            val e = floatArrayOf(x0,y0,z1); val f = floatArrayOf(x1,y0,z1)
+            val g = floatArrayOf(x1,y1,z1); val h = floatArrayOf(x0,y1,z1)
+            quad(a,b,c,d,color); quad(f,e,h,g,color); quad(e,a,d,h,color)
+            quad(b,f,g,c,color); quad(d,c,g,h,color); quad(e,f,b,a,color)
+        }
+        val wall = floatArrayOf(.055f,.12f,.22f,1f)
+        val floor = floatArrayOf(.025f,.045f,.075f,1f)
+        val ceiling = floatArrayOf(.035f,.07f,.12f,1f)
+        quad(floatArrayOf(-5f,-3f,-6f),floatArrayOf(5f,-3f,-6f),floatArrayOf(5f,3f,-6f),floatArrayOf(-5f,3f,-6f),wall)
+        quad(floatArrayOf(5f,-3f,4f),floatArrayOf(-5f,-3f,4f),floatArrayOf(-5f,3f,4f),floatArrayOf(5f,3f,4f),wall)
+        quad(floatArrayOf(-5f,-3f,4f),floatArrayOf(-5f,-3f,-6f),floatArrayOf(-5f,3f,-6f),floatArrayOf(-5f,3f,4f),wall)
+        quad(floatArrayOf(5f,-3f,-6f),floatArrayOf(5f,-3f,4f),floatArrayOf(5f,3f,4f),floatArrayOf(5f,3f,-6f),wall)
+        quad(floatArrayOf(-5f,-3f,4f),floatArrayOf(5f,-3f,4f),floatArrayOf(5f,-3f,-6f),floatArrayOf(-5f,-3f,-6f),floor)
+        quad(floatArrayOf(-5f,3f,-6f),floatArrayOf(5f,3f,-6f),floatArrayOf(5f,3f,4f),floatArrayOf(-5f,3f,4f),ceiling)
+
+        // Low-poly interactive-room props: platform, console, shelves, seating and light strips.
+        box(-1.8f,-2.85f,-2.0f,1.8f,-2.65f,1.2f,floatArrayOf(.08f,.16f,.24f,1f))
+        box(-1.25f,-2.55f,-1.25f,1.25f,-2.35f,.55f,floatArrayOf(.02f,.42f,.48f,1f))
+        box(-1.6f,-1.2f,-4.9f,1.6f,-1.05f,-4.65f,floatArrayOf(.03f,.55f,.62f,1f))
+        box(-1.35f,-1.05f,-4.75f,1.35f,.65f,-4.55f,floatArrayOf(.035f,.10f,.17f,1f))
+        box(-1.1f,.72f,-4.82f,1.1f,.82f,-4.58f,floatArrayOf(.04f,.65f,.72f,1f))
+        box(-4.6f,-2.7f,-1.0f,-4.35f,1.7f,2.8f,floatArrayOf(.02f,.38f,.46f,1f))
+        box(4.35f,-2.7f,-1.0f,4.6f,1.7f,2.8f,floatArrayOf(.02f,.38f,.46f,1f))
+        box(-3.7f,-2.95f,-2.0f,-2.2f,-2.0f,-.5f,floatArrayOf(.10f,.16f,.23f,1f))
+        box(2.2f,-2.95f,-2.0f,3.7f,-2.0f,-.5f,floatArrayOf(.10f,.16f,.23f,1f))
+        box(-3.7f,-2.05f,-1.9f,-2.2f,-1.85f,-.6f,floatArrayOf(.04f,.42f,.48f,1f))
+        box(2.2f,-2.05f,-1.9f,3.7f,-1.85f,-.6f,floatArrayOf(.04f,.42f,.48f,1f))
+
+        val p = positions.toFloatArray()
+        val c = colorData.toFloatArray()
+        vertexCount = p.size / 3
         vertices = ByteBuffer.allocateDirect(p.size * 4).order(ByteOrder.nativeOrder())
             .asFloatBuffer().put(p).also { it.position(0) }
         colors = ByteBuffer.allocateDirect(c.size * 4).order(ByteOrder.nativeOrder())
