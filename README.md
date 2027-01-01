@@ -1,33 +1,46 @@
 # FAZO VR
 
-FAZO VR is a Kotlin Android immersive-room prototype built with OpenGL ES 2.0.
+FAZO VR is a native Kotlin Android immersive-room prototype designed as a phone-based VR launcher experience.
 
-## Implemented
-- Native Kotlin Android app and immersive landscape mode
-- OpenGL ES 2.0 3D room
-- Rotation-vector / game-rotation-vector orientation tracking when supported
-- Touch-drag look control
-- Side-by-side stereo preview
-- Recenter and reset controls
-- Adjustable virtual eye separation (IPD slider)
-- Basic external joystick and D-pad look input
-- GitHub Actions APK build, output verification and artifact upload
+## Current features
+- Native Android app with immersive landscape presentation
+- OpenGL ES 2.0 3D virtual lounge
+- Rotation-vector head-look support when the device has a compatible sensor
+- Touch-drag look controls and recenter
+- Side-by-side stereo preview with adjustable virtual eye separation
+- Floating, movable and resizable WebView windows
+- Browser shortcuts for Facebook, TikTok, Messenger and web search
+- Installed-app launcher for games and other launchable apps
+- 360-degree spherical video playback from a user-selected local video
+- Camera-based hand landmark detection preview using MediaPipe (experimental)
+- Basic pinch/open-hand detection feedback
+- Settings for virtual eye separation, media volume and screen brightness
+- External joystick and D-pad look input
+- GitHub Actions debug APK build and artifact upload
 
-## Important limitations
-- The IPD slider changes virtual camera separation only. It is not optical headset calibration.
-- Stereo preview does not yet apply Cardboard lens distortion or a validated headset profile.
-- No 360-degree video player is included yet.
-- 6DoF positional tracking, hand tracking and passthrough are not implemented. They require additional supported hardware and platform SDKs; phone orientation sensors alone cannot provide true 6DoF or hand tracking.
-- A connected gamepad can control view direction, but there is no full VR controller pose or button mapping.
+## Important hardware and feature limits
+- This is a phone-based VR-style launcher, not a Meta Quest replacement.
+- Side-by-side stereo is a preview mode; Cardboard lens distortion and a validated headset profile are not included.
+- The IPD slider changes virtual camera separation only. It does not calibrate physical headset lenses.
+- Phone rotation sensors provide rotational head-look only, not true 6DoF positional tracking.
+- Hand tracking is experimental camera landmark detection. It currently reports hand/pinch state and does not provide system-wide gesture control.
+- Passthrough, Quest controller tracking, room-scale tracking and native Quest runtime integration are not included.
+- Website login and playback behavior depend on each website and its Android WebView compatibility.
+- Performance and camera support must be verified on each target device.
 
-## Device requirements
-- Android 6.0 (API 23) or newer
+## Android requirements
+- Android 7.0 (API 24) or newer
 - OpenGL ES 2.0
-- Rotation sensor recommended; touch and supported gamepad controls are available as alternatives
+- Rotation sensor recommended; touch controls remain available without it
+- Camera permission is requested only when opening the experimental hand-tracking preview
 
 ## Build
 Use JDK 17 and Gradle 8.9:
-`gradle --no-daemon :app:assembleDebug`
 
-APK output:
-`app/build/outputs/apk/debug/app-debug.apk`
+```bash
+gradle --no-daemon :app:assembleDebug
+```
+
+The GitHub Actions workflow downloads the MediaPipe hand-landmarker model, builds the debug APK, verifies the output and uploads the APK as an artifact.
+
+APK output: `app/build/outputs/apk/debug/app-debug.apk`
