@@ -53,6 +53,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private var webPanel: LinearLayout? = null
     private var webView: WebView? = null
     private var handLandmarker: HandLandmarker? = null
+    private var handExecutor: java.util.concurrent.ExecutorService? = null
     private var handDialog: AlertDialog? = null
     private var handStatus: TextView? = null
     private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -95,15 +96,16 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private fun buildLauncher() {
         launcherPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(10), dp(14), dp(10))
+            setPadding(dp(18), dp(14), dp(18), dp(14))
             setBackgroundColor(0xE6091725.toInt())
         }
         val title = TextView(this).apply {
             text = "FAZO VR  •  HOME"
-            textSize = 20f; setTextColor(Color.WHITE); gravity = Gravity.CENTER_VERTICAL
+            textSize = 25f; setTextColor(Color.WHITE); gravity = Gravity.CENTER_VERTICAL
         }
         launcherPanel.addView(title)
-        launcherPanel.addView(label("Your virtual space • 3DoF motion tracking"))
+        launcherPanel.addView(label("IMMERSIVE VR LOUNGE  •  3DoF HEAD TRACKING").apply { textSize = 13f })
+        launcherPanel.addView(label("Explore apps, games, cinema and your virtual space").apply { textSize = 12f })
         val apps = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         apps.addView(tile("Facebook") { openFloatingWeb("https://m.facebook.com", "Facebook") })
         apps.addView(tile("TikTok") { openFloatingWeb("https://www.tiktok.com", "TikTok") })
@@ -128,7 +130,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         params.setMargins(dp(12), dp(10), dp(12), 0)
         root.addView(launcherPanel, params)
         homeButton = tile("FAZO HOME") { launcherPanel.visibility = View.VISIBLE; homeButton.visibility = View.GONE }
-        val homeParams = FrameLayout.LayoutParams(dp(132), dp(48), Gravity.BOTTOM or Gravity.END)
+        val homeParams = FrameLayout.LayoutParams(dp(148), dp(54), Gravity.BOTTOM or Gravity.END)
         homeParams.setMargins(0, 0, dp(16), dp(16))
         root.addView(homeButton, homeParams)
         homeButton.visibility = View.GONE
@@ -139,10 +141,10 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     }
 
     private fun tile(name: String, action: () -> Unit) = Button(this).apply {
-        text = name; textSize = 11f; isAllCaps = false; setTextColor(Color.WHITE)
+        text = name; textSize = 13f; isAllCaps = false; setTextColor(Color.WHITE)
         setBackgroundColor(0xFF126A70.toInt()); setPadding(dp(5), 0, dp(5), 0)
         setOnClickListener { action() }
-        val p = LinearLayout.LayoutParams(0, dp(44), 1f); p.setMargins(dp(3), dp(3), dp(3), dp(3)); layoutParams = p
+        val p = LinearLayout.LayoutParams(0, dp(54), 1f); p.setMargins(dp(3), dp(3), dp(3), dp(3)); layoutParams = p
     }
 
     private fun openWeb(url: String, name: String) {
@@ -196,7 +198,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         val close = Button(this).apply {
             text = "×"; isAllCaps = false; setTextColor(Color.WHITE)
             setBackgroundColor(0xFF9D3434.toInt())
-            setOnClickListener { root.removeView(card) }
+            setOnClickListener { root.removeView(card); (card.getChildAt(1) as? WebView)?.apply { stopLoading(); destroy() } }
         }
         bar.addView(minimize, LinearLayout.LayoutParams(dp(44), dp(42)))
         bar.addView(close, LinearLayout.LayoutParams(dp(44), dp(42)))
@@ -293,7 +295,8 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     val provider = providerFuture.get()
                     val cameraPreview = Preview.Builder().build().also { it.setSurfaceProvider(preview.surfaceProvider) }
                     val analysis = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
-                    analysis.setAnalyzer(java.util.concurrent.Executors.newSingleThreadExecutor()) { image ->
+                    handExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+                    analysis.setAnalyzer(handExecutor!!) { image ->
                         try {
                             val bitmap = image.toBitmap()
                             val result = handLandmarker?.detect(BitmapImageBuilder(bitmap).build())
@@ -313,6 +316,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 
     private fun stopHandTracking() {
         try { ProcessCameraProvider.getInstance(this).get().unbindAll() } catch (_: Exception) { }
+        handExecutor?.shutdownNow(); handExecutor = null
         handLandmarker?.close(); handLandmarker = null; handStatus = null
     }
 
