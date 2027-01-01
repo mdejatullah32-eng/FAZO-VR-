@@ -10,7 +10,6 @@ import androidx.camera.view.PreviewView
 import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker
-import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarkerOptions
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
@@ -250,7 +249,8 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             }
         }
     }
-\n    private fun closeWeb() {
+
+    private fun closeWeb() {
         webView?.stopLoading(); webView?.destroy(); webView = null
         webPanel?.let { root.removeView(it) }; webPanel = null
         launcherPanel.visibility = View.VISIBLE
@@ -287,7 +287,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         handDialog?.setOnDismissListener { stopHandTracking() }; handDialog?.show()
         try {
             val base = com.google.mediapipe.tasks.core.BaseOptions.builder().setModelAssetPath("hand_landmarker.task").build()
-            val options = HandLandmarkerOptions.builder().setBaseOptions(base).setRunningMode(RunningMode.IMAGE).setNumHands(2).setMinHandDetectionConfidence(0.55f).setMinHandPresenceConfidence(0.5f).setMinTrackingConfidence(0.5f).build()
+            val options = HandLandmarker.HandLandmarkerOptions.builder().setBaseOptions(base).setRunningMode(RunningMode.IMAGE).setNumHands(2).setMinHandDetectionConfidence(0.55f).setMinHandPresenceConfidence(0.5f).setMinTrackingConfidence(0.5f).build()
             handLandmarker = HandLandmarker.createFromOptions(this, options)
             val providerFuture = ProcessCameraProvider.getInstance(this)
             providerFuture.addListener({
