@@ -332,6 +332,17 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             })
         }
         box.addView(slider)
+        box.addView(label("Media volume"))
+        box.addView(SeekBar(this).apply {
+            max = 100; progress = 85
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, progress: Int, fromUser: Boolean) {
+                    videoPlayer?.setVolume(progress / 100f, progress / 100f)
+                }
+                override fun onStartTrackingTouch(s: SeekBar?) = Unit
+                override fun onStopTrackingTouch(s: SeekBar?) = Unit
+            })
+        })
         box.addView(label("Screen brightness"))
         box.addView(SeekBar(this).apply {
             max = 100; progress = 80
@@ -368,12 +379,23 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 try {
                     val player = MediaPlayer(); videoPlayer = player
                     player.setDataSource(this, uri); player.setSurface(videoSurface)
-                    player.setOnPreparedListener { renderer.showVideo(true); it.start() }
+                    player.setOnPreparedListener { renderer.showVideo(true); it.start(); showVideoControls() }
                     player.setOnErrorListener { _, _, _ -> renderer.showVideo(false); stopVideo(); true }
                     player.prepareAsync()
                 } catch (_: Exception) { renderer.showVideo(false); stopVideo() }
             }
         }
+    }
+
+    private fun showVideoControls() {
+        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(12), dp(8), dp(12), dp(8)) }
+        controls.addView(tile("Pause / Play") {
+            videoPlayer?.let { player -> if (player.isPlaying) player.pause() else player.start() }
+        })
+        controls.addView(tile("Stop 360°") { stopVideo(); launcherPanel.visibility = View.VISIBLE })
+        AlertDialog.Builder(this).setTitle("FAZO VR Cinema").setMessage("360° video is playing. Use head movement to look around.")
+            .setView(controls).setOnCancelListener { }
+            .setPositiveButton("Close controls", null).show()
     }
 
     private fun stopVideo() {
