@@ -1,6 +1,17 @@
 package com.fazo.vr
 
-import android.app.Activity
+import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import com.google.mediapipe.framework.image.BitmapImageBuilder
+import com.google.mediapipe.tasks.vision.core.RunningMode
+import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker
+import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarkerOptions
+import android.app.AlertDialog
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
@@ -29,7 +40,7 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 
-class MainActivity : Activity(), SensorEventListener {
+class MainActivity : ComponentActivity(), SensorEventListener {
     private lateinit var surface: GLSurfaceView
     private lateinit var renderer: RoomRenderer
     private lateinit var sensors: SensorManager
@@ -41,6 +52,12 @@ class MainActivity : Activity(), SensorEventListener {
     private lateinit var launcherPanel: LinearLayout
     private var webPanel: LinearLayout? = null
     private var webView: WebView? = null
+    private var handLandmarker: HandLandmarker? = null
+    private var handDialog: AlertDialog? = null
+    private var handStatus: TextView? = null
+    private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startHandTrackingPreview() else AlertDialog.Builder(this).setMessage("Camera permission is needed for hand gesture detection.").setPositiveButton("OK", null).show()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -249,10 +266,51 @@ class MainActivity : Activity(), SensorEventListener {
     }
 
     private fun showHandTrackingInfo() {
-        AlertDialog.Builder(this).setTitle("Hand Tracking • Experimental")
-            .setMessage("Camera-based hand tracking is not enabled in this build yet. This version supports head movement, touch and compatible gamepads. Camera permission and a hand-landmark model are needed for gesture control.")
-            .setPositiveButton("OK", null).show()
+        if (checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) startHandTrackingPreview()
+        else cameraPermission.launch(android.Manifest.permission.CAMERA)
     }
+
+    private fun startHandTrackingPreview() {
+        val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8), dp(8), dp(8), dp(8)); setBackgroundColor(0xFF071521.toInt()) }
+        val preview = PreviewView(this).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
+        handStatus = label("Starting camera hand detector…")
+        layout.addView(preview, LinearLayout.LayoutParams(-1, 0, 1f))
+        layout.addView(handStatus, LinearLayout.LayoutParams(-1, dp(44)))
+        handDialog = AlertDialog.Builder(this).setTitle("FAZO Hand Tracking • Beta").setView(layout).setNegativeButton("Stop") { _, _ -> stopHandTracking() }.create()
+        handDialog?.setOnDismissListener { stopHandTracking() }; handDialog?.show()
+        try {
+            val base = com.google.mediapipe.tasks.core.BaseOptions.builder().setModelAssetPath("hand_landmarker.task").build()
+            val options = HandLandmarkerOptions.builder().setBaseOptions(base).setRunningMode(RunningMode.IMAGE).setNumHands(2).setMinHandDetectionConfidence(0.55f).setMinHandPresenceConfidence(0.5f).setMinTrackingConfidence(0.5f).build()
+            handLandmarker = HandLandmarker.createFromOptions(this, options)
+            val providerFuture = ProcessCameraProvider.getInstance(this)
+            providerFuture.addListener({
+                try {
+                    val provider = providerFuture.get()
+                    val cameraPreview = Preview.Builder().build().also { it.setSurfaceProvider(preview.surfaceProvider) }
+                    val analysis = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
+                    analysis.setAnalyzer(java.util.concurrent.Executors.newSingleThreadExecutor()) { image ->
+                        try {
+                            val bitmap = image.toBitmap()
+                            val result = handLandmarker?.detect(BitmapImageBuilder(bitmap).build())
+                            val pinch = result?.landmarks()?.any { points ->
+                                if (points.size > 8) { val dx = points[4].x() - points[8].x(); val dy = points[4].y() - points[8].y(); kotlin.math.sqrt(dx * dx + dy * dy) < 0.055f } else false
+                            } ?: false
+                            val count = result?.landmarks()?.size ?: 0
+                            runOnUiThread { handStatus?.text = if (count == 0) "No hand detected • show palm to camera" else "Hands: " + count + " • " + if (pinch) "PINCH detected" else "Open hand detected" }
+                            bitmap.recycle()
+                        } catch (_: Exception) { runOnUiThread { handStatus?.text = "Processing camera frame…" } } finally { image.close() }
+                    }
+                    provider.unbindAll(); provider.bindToLifecycle(this, CameraSelector.DEFAULT_FRONT_CAMERA, cameraPreview, analysis)
+                } catch (e: Exception) { handStatus?.text = "Camera unavailable: " + e.localizedMessage }
+            }, mainExecutor)
+        } catch (e: Exception) { handStatus?.text = "Model initialization failed: " + e.localizedMessage }
+    }
+
+    private fun stopHandTracking() {
+        try { ProcessCameraProvider.getInstance(this).get().unbindAll() } catch (_: Exception) { }
+        handLandmarker?.close(); handLandmarker = null; handStatus = null
+    }
+
 
     private fun showSettings() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
@@ -319,7 +377,7 @@ class MainActivity : Activity(), SensorEventListener {
         sensors.unregisterListener(this); videoPlayer?.let { if (it.isPlaying) it.pause() }
         surface.onPause(); super.onPause()
     }
-    override fun onDestroy() { closeWeb(); stopVideo(); super.onDestroy() }
+    override fun onDestroy() { stopHandTracking(); closeWeb(); stopVideo(); super.onDestroy() }
 
     override fun onSensorChanged(event: SensorEvent) {
         if (event.sensor.type != Sensor.TYPE_GAME_ROTATION_VECTOR && event.sensor.type != Sensor.TYPE_ROTATION_VECTOR) return
