@@ -141,9 +141,10 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 
         val footer = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         footer.addView(label("FAZO VR  •  Phone VR Experience").apply { textSize = 10f }, LinearLayout.LayoutParams(0, dp(38), 1f))
-        val stereoButton = tile(if (renderer.isStereoEnabled()) "2D View" else "VR / 3D View") {
+        var stereoButton: Button? = null
+        stereoButton = tile(if (renderer.isStereoEnabled()) "2D View" else "VR / 3D View") {
             renderer.setStereoEnabled(!renderer.isStereoEnabled())
-            (it as? Button)?.text = if (renderer.isStereoEnabled()) "2D View" else "VR / 3D View"
+            stereoButton?.text = if (renderer.isStereoEnabled()) "2D View" else "VR / 3D View"
         }
         footer.addView(stereoButton, LinearLayout.LayoutParams(dp(120), dp(42)))
         footer.addView(tile("Hide") {
@@ -289,6 +290,34 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         webView?.stopLoading(); webView?.destroy(); webView = null
         webPanel?.let { root.removeView(it) }; webPanel = null
         launcherPanel.visibility = View.VISIBLE
+    }
+
+    private fun showAppLibrary() {
+        val pm = packageManager
+        val launchable = pm.getInstalledApplications(0).mapNotNull { app ->
+            val launch = pm.getLaunchIntentForPackage(app.packageName)
+            if (launch != null && app.packageName != packageName) {
+                Triple(pm.getApplicationLabel(app).toString(), app.packageName, launch)
+            } else null
+        }.sortedBy { it.first.lowercase() }
+
+        if (launchable.isEmpty()) {
+            AlertDialog.Builder(this).setTitle("FAZO App Library")
+                .setMessage("No launchable apps were found on this device.")
+                .setPositiveButton("OK", null).show()
+            return
+        }
+
+        val names = launchable.map { "▣  ${it.first}" }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("FAZO App Library")
+            .setItems(names) { _, which ->
+                try { startActivity(launchable[which].third) } catch (_: Exception) {
+                    AlertDialog.Builder(this).setMessage("This app could not be opened.")
+                        .setPositiveButton("OK", null).show()
+                }
+            }
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     private fun showGames() {
