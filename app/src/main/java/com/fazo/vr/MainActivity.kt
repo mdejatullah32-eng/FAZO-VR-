@@ -287,7 +287,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 
     private fun closeFloatingWindow(card: View) {
         floatingWindows.remove(card)
-        val browser = card.getChildAt(1) as? WebView
+        val browser = (card as? LinearLayout)?.getChildAt(1) as? WebView
         browser?.stopLoading()
         browser?.loadUrl("about:blank")
         browser?.destroy()
