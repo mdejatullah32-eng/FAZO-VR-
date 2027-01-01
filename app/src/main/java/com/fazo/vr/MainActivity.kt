@@ -418,10 +418,21 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         rotationSensor?.let { sensors.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
     }
     override fun onPause() {
-        sensors.unregisterListener(this); videoPlayer?.let { if (it.isPlaying) it.pause() }
-        surface.onPause(); super.onPause()
+        sensors.unregisterListener(this)
+        videoPlayer?.let { if (it.isPlaying) it.pause() }
+        // Release camera and MediaPipe resources whenever the app leaves the foreground.
+        // The user can reopen Hand Tracking from Home after returning to the app.
+        if (handDialog?.isShowing == true) handDialog?.dismiss()
+        stopHandTracking()
+        surface.onPause()
+        super.onPause()
     }
-    override fun onDestroy() { stopHandTracking(); closeWeb(); stopVideo(); super.onDestroy() }
+    override fun onDestroy() {
+        stopHandTracking()
+        closeWeb()
+        stopVideo()
+        super.onDestroy()
+    }
 
     override fun onSensorChanged(event: SensorEvent) {
         if (event.sensor.type != Sensor.TYPE_GAME_ROTATION_VECTOR && event.sensor.type != Sensor.TYPE_ROTATION_VECTOR) return
