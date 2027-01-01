@@ -16,11 +16,13 @@ class RoomRenderer : GLSurfaceView.Renderer {
     @Volatile private var sensorPitch = 0f
     @Volatile private var dragYaw = 0f
     @Volatile private var dragPitch = 0f
+    @Volatile private var gamepadYaw = 0f
+    @Volatile private var gamepadPitch = 0f
     @Volatile private var yawOrigin = 0f
     @Volatile private var pitchOrigin = 0f
     @Volatile private var stereo = false
+    @Volatile private var eyeSeparation = 0.064f
 
-    private val projection = FloatArray(16)
     private val view = FloatArray(16)
     private val model = FloatArray(16)
     private val mvp = FloatArray(16)
@@ -30,6 +32,8 @@ class RoomRenderer : GLSurfaceView.Renderer {
     private var posHandle = 0
     private var colorHandle = 0
     private var mvpHandle = 0
+    @Volatile private var viewportWidth = 1
+    @Volatile private var viewportHeight = 1
 
     private val vertexShader = """
         uniform mat4 uMVP;
@@ -55,30 +59,31 @@ class RoomRenderer : GLSurfaceView.Renderer {
         buildRoom()
     }
 
+    override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
+        viewportWidth = width.coerceAtLeast(1)
+        viewportHeight = height.coerceAtLeast(1)
+        GLES20.glViewport(0, 0, viewportWidth, viewportHeight)
+    }
+
     override fun onDrawFrame(gl: GL10?) {
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
         if (stereo) {
-            val half = (surfaceWidth() / 2).coerceAtLeast(1)
-            val height = surfaceHeight().coerceAtLeast(1)
-            drawEye(0, 0, half, height, -0.032f)
-            drawEye(half, 0, half, height, 0.032f)
+            val half = (viewportWidth / 2).coerceAtLeast(1)
+            val eyeOffset = eyeSeparation / 2f
+            drawEye(0, 0, half, viewportHeight, -eyeOffset)
+            drawEye(half, 0, half, viewportHeight, eyeOffset)
         } else {
-            drawEye(0, 0, surfaceWidth().coerceAtLeast(1), surfaceHeight().coerceAtLeast(1), 0f)
+            drawEye(0, 0, viewportWidth, viewportHeight, 0f)
         }
     }
 
-    // GLSurface dimensions are updated in onSurfaceChanged.
-    @Volatile private var viewportWidth = 1
-    @Volatile private var viewportHeight = 1
-    private fun surfaceWidth() = viewportWidth
-    private fun surfaceHeight() = viewportHeight
-
     private fun drawEye(x: Int, y: Int, width: Int, height: Int, eyeOffset: Float) {
         GLES20.glViewport(x, y, width, height)
+        val projection = FloatArray(16)
         Matrix.perspectiveM(projection, 0, 68f, width.toFloat() / height.coerceAtLeast(1), 0.1f, 30f)
 
-        val yaw = sensorYaw - yawOrigin + dragYaw
-        val pitch = (sensorPitch - pitchOrigin + dragPitch).coerceIn(-1.1f, 1.1f)
+        val yaw = sensorYaw - yawOrigin + dragYaw + gamepadYaw
+        val pitch = (sensorPitch - pitchOrigin + dragPitch + gamepadPitch).coerceIn(-1.1f, 1.1f)
         val rightX = cos(yaw) * eyeOffset
         val rightZ = sin(yaw) * eyeOffset
         val dirX = sin(yaw)
@@ -106,12 +111,6 @@ class RoomRenderer : GLSurfaceView.Renderer {
         GLES20.glDisableVertexAttribArray(colorHandle)
     }
 
-    override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
-        viewportWidth = width.coerceAtLeast(1)
-        viewportHeight = height.coerceAtLeast(1)
-        GLES20.glViewport(0, 0, viewportWidth, viewportHeight)
-    }
-
     fun setSensorOrientation(yaw: Float, pitch: Float) {
         sensorYaw = -yaw
         sensorPitch = pitch
@@ -125,11 +124,28 @@ class RoomRenderer : GLSurfaceView.Renderer {
     fun setStereoEnabled(enabled: Boolean) { stereo = enabled }
     fun isStereoEnabled(): Boolean = stereo
 
+    // IPD adjustment changes the virtual camera separation; it is not optical lens calibration.
+    fun setIpdMillimeters(value: Int) {
+        eyeSeparation = value.coerceIn(45, 75) / 1000f
+    }
+
+    fun setGamepadLook(x: Float, y: Float) {
+        gamepadYaw = x.coerceIn(-1f, 1f) * 0.7f
+        gamepadPitch = y.coerceIn(-1f, 1f) * 0.55f
+    }
+
+    fun nudgeGamepadLook(x: Float, y: Float) {
+        gamepadYaw = (gamepadYaw + x).coerceIn(-0.7f, 0.7f)
+        gamepadPitch = (gamepadPitch + y).coerceIn(-0.55f, 0.55f)
+    }
+
     fun recenter() {
         yawOrigin = sensorYaw
         pitchOrigin = sensorPitch
         dragYaw = 0f
         dragPitch = 0f
+        gamepadYaw = 0f
+        gamepadPitch = 0f
     }
 
     fun resetView() {
@@ -137,6 +153,8 @@ class RoomRenderer : GLSurfaceView.Renderer {
         pitchOrigin = 0f
         dragYaw = 0f
         dragPitch = 0f
+        gamepadYaw = 0f
+        gamepadPitch = 0f
     }
 
     private fun buildRoom() {
