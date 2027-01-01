@@ -10,12 +10,15 @@ import android.hardware.SensorManager
 import android.opengl.GLSurfaceView
 import android.os.Bundle
 import android.view.Gravity
+import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.SeekBar
 import android.widget.TextView
 
 class MainActivity : Activity(), SensorEventListener {
@@ -26,6 +29,7 @@ class MainActivity : Activity(), SensorEventListener {
     private var lastX = 0f
     private var lastY = 0f
     private lateinit var modeButton: Button
+    private lateinit var ipdLabel: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -38,6 +42,8 @@ class MainActivity : Activity(), SensorEventListener {
             setPreserveEGLContextOnPause(true)
             setRenderer(renderer)
             renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+            isFocusable = true
+            isFocusableInTouchMode = true
             setOnTouchListener { _, event ->
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
@@ -63,11 +69,15 @@ class MainActivity : Activity(), SensorEventListener {
             FrameLayout.LayoutParams.MATCH_PARENT
         ))
 
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+            setBackgroundColor(0xCC071521.toInt())
+        }
         val controls = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10), dp(8), dp(10), dp(8))
-            setBackgroundColor(0x99071521.toInt())
+            gravity = Gravity.CENTER
         }
         modeButton = controlButton("2D VIEW") {
             val enabled = !renderer.isStereoEnabled()
@@ -77,21 +87,50 @@ class MainActivity : Activity(), SensorEventListener {
         controls.addView(modeButton)
         controls.addView(controlButton("RECENTER") { renderer.recenter() })
         controls.addView(controlButton("RESET") { renderer.resetView() })
+        panel.addView(controls)
 
-        val controlParams = FrameLayout.LayoutParams(
+        val calibration = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), dp(3), dp(4), 0)
+        }
+        ipdLabel = TextView(this).apply {
+            text = "IPD 64 mm"
+            setTextColor(Color.WHITE)
+            textSize = 11f
+        }
+        calibration.addView(ipdLabel)
+        val ipdSlider = SeekBar(this).apply {
+            max = 30
+            progress = 19
+            contentDescription = "Headset lens distance calibration"
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    val mm = 45 + progress
+                    renderer.setIpdMillimeters(mm)
+                    ipdLabel.text = "IPD $mm mm"
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+            })
+        }
+        calibration.addView(ipdSlider, LinearLayout.LayoutParams(dp(150), dp(34)))
+        panel.addView(calibration)
+
+        val panelParams = FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT,
             FrameLayout.LayoutParams.WRAP_CONTENT,
             Gravity.TOP or Gravity.CENTER_HORIZONTAL
         )
-        controlParams.topMargin = dp(14)
-        root.addView(controls, controlParams)
+        panelParams.topMargin = dp(8)
+        root.addView(panel, panelParams)
 
         val hint = TextView(this).apply {
-            text = "Move your phone or drag the screen to look around"
+            text = "Move phone, drag screen or use a connected gamepad"
             setTextColor(Color.WHITE)
             textSize = 12f
             setPadding(dp(12), dp(7), dp(12), dp(7))
-            setBackgroundColor(0x77071521)
+            setBackgroundColor(0x99071521.toInt())
             gravity = Gravity.CENTER
         }
         val hintParams = FrameLayout.LayoutParams(
@@ -99,7 +138,7 @@ class MainActivity : Activity(), SensorEventListener {
             FrameLayout.LayoutParams.WRAP_CONTENT,
             Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
         )
-        hintParams.bottomMargin = dp(14)
+        hintParams.bottomMargin = dp(12)
         root.addView(hint, hintParams)
         setContentView(root)
 
@@ -118,9 +157,9 @@ class MainActivity : Activity(), SensorEventListener {
             setPadding(dp(8), 0, dp(8), 0)
             setOnClickListener { action() }
             val params = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, dp(42)
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(40)
             )
-            params.marginEnd = dp(6)
+            params.marginEnd = dp(5)
             layoutParams = params
         }
 
@@ -153,6 +192,29 @@ class MainActivity : Activity(), SensorEventListener {
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        if (event.source and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK &&
+            event.action == MotionEvent.ACTION_MOVE
+        ) {
+            val x = event.getAxisValue(MotionEvent.AXIS_X)
+            val y = event.getAxisValue(MotionEvent.AXIS_Y)
+            renderer.setGamepadLook(x, y)
+            return true
+        }
+        return super.onGenericMotionEvent(event)
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_LEFT -> renderer.nudgeGamepadLook(-0.08f, 0f)
+            KeyEvent.KEYCODE_DPAD_RIGHT -> renderer.nudgeGamepadLook(0.08f, 0f)
+            KeyEvent.KEYCODE_DPAD_UP -> renderer.nudgeGamepadLook(0f, -0.08f)
+            KeyEvent.KEYCODE_DPAD_DOWN -> renderer.nudgeGamepadLook(0f, 0.08f)
+            else -> return super.onKeyDown(keyCode, event)
+        }
+        return true
+    }
 
     @Suppress("DEPRECATION")
     private fun hideSystemUi() {
