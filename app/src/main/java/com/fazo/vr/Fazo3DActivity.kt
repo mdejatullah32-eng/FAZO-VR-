@@ -8,6 +8,11 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import java.util.Locale
 import android.view.View
+import android.view.Gravity
+import android.os.Message
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -18,7 +23,8 @@ import androidx.activity.ComponentActivity
 class Fazo3DActivity : ComponentActivity(), SensorEventListener {
     private lateinit var sensorManager: SensorManager
     private var orientationSensor: Sensor? = null
-    private var sensorReady = false
+    private lateinit var root: FrameLayout
+    private val popupWindows = mutableListOf<View>()
     private lateinit var web: WebView
 
     @Suppress("SetJavaScriptEnabled", "SetWebViewJavaScriptEnabled")
@@ -35,14 +41,49 @@ class Fazo3DActivity : ComponentActivity(), SensorEventListener {
             settings.allowFileAccess = true
             settings.allowContentAccess = true
             settings.mediaPlaybackRequiresUserGesture = false
+            settings.javaScriptCanOpenWindowsAutomatically = true
+            settings.setSupportMultipleWindows(true)
             webViewClient = WebViewClient()
-            webChromeClient = WebChromeClient()
+            webChromeClient = popupChromeClient()
             loadUrl("file:///android_asset/fazo3d/index.html")
         }
-        setContentView(FrameLayout(this).apply { addView(web, FrameLayout.LayoutParams(-1, -1)) })
+        root = FrameLayout(this)
+        root.addView(web, FrameLayout.LayoutParams(-1, -1))
+        setContentView(root)
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
         orientationSensor = sensorManager.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
             ?: sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+    }
+
+    private fun popupChromeClient() = object : WebChromeClient() {
+        override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message?): Boolean {
+            val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+            val popup = WebView(this@Fazo3DActivity).apply {
+                setBackgroundColor(android.graphics.Color.rgb(7, 17, 30))
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.javaScriptCanOpenWindowsAutomatically = true
+                settings.setSupportMultipleWindows(true)
+                webViewClient = WebViewClient()
+                webChromeClient = popupChromeClient()
+            }
+            val card = LinearLayout(this@Fazo3DActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(android.graphics.Color.rgb(9, 25, 39))
+                elevation = 24f
+            }
+            val bar = LinearLayout(this@Fazo3DActivity).apply { gravity = Gravity.CENTER_VERTICAL; setBackgroundColor(android.graphics.Color.rgb(18, 83, 103)) }
+            bar.addView(TextView(this@Fazo3DActivity).apply { text = "FAZO • App Window"; setTextColor(-1); textSize = 14f; setPadding(14, 8, 8, 8) }, LinearLayout.LayoutParams(0, 44, 1f))
+            bar.addView(Button(this@Fazo3DActivity).apply { text = "Close"; isAllCaps = false; setOnClickListener { popup.loadUrl("about:blank"); popup.destroy(); root.removeView(card); popupWindows.remove(card) } })
+            card.addView(bar)
+            card.addView(popup, LinearLayout.LayoutParams(-1, 0, 1f))
+            val params = FrameLayout.LayoutParams((resources.displayMetrics.widthPixels * .82f).toInt(), (resources.displayMetrics.heightPixels * .72f).toInt(), Gravity.CENTER)
+            root.addView(card, params)
+            popupWindows.add(card)
+            transport.webView = popup
+            resultMsg.sendToTarget()
+            return true
+        }
     }
 
     override fun onResume() {
@@ -63,6 +104,13 @@ class Fazo3DActivity : ComponentActivity(), SensorEventListener {
         SensorManager.getOrientation(matrix, angles)
         val yaw = angles[0].toDouble()
         val pitch = angles[1].toDouble()
+        popupWindows.toList().forEach { card ->
+            (card as? LinearLayout)?.let { layout ->
+                for (i in 1 until layout.childCount) (layout.getChildAt(i) as? WebView)?.let { it.loadUrl("about:blank"); it.destroy() }
+            }
+            root.removeView(card)
+        }
+        popupWindows.clear()
         if (::web.isInitialized) {
             val js = String.format(Locale.US, "window.fazoSetOrientation && window.fazoSetOrientation(%.6f,%.6f);", yaw, pitch)
             web.post { web.evaluateJavascript(js, null) }
