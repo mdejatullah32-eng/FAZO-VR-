@@ -19,7 +19,7 @@
 <nav class="dock glass"><button class="pill" id="home">⌂ Home</button><button class="pill" id="apps">▦ Apps</button><button class="pill" id="roomBtn">◈ Room</button><button class="pill" id="motion">↻ Motion</button></nav>
 <div class="hint">DRAG TO LOOK • PINCH/SCROLL TO ZOOM<br>FAZO 3D ENGINE · THREE.JS</div>
 <script type="module">
-import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+import * as THREE from './vendor/three.module.js';
 const host=document.querySelector('#scene');const scene=new THREE.Scene();scene.background=new THREE.Color(0x07111e);scene.fog=new THREE.Fog(0x07111e,9,28);
 const camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,80);camera.position.set(0,1.65,6);
 const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'low-power'});renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;host.appendChild(renderer.domElement);
