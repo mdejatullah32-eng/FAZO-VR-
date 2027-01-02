@@ -169,6 +169,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         rail.addView(actionButton("🎮  Gaming") { showGames() })
         rail.addView(actionButton("🎬  Cinema") { choose360Video() })
         rail.addView(actionButton("⚙  Settings") { showSettings() })
+        rail.addView(actionButton("◇  3D Space") { startActivity(Intent(this, Fazo3DActivity::class.java)) })
         rail.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
         rail.addView(text("FAZO VR", 10f, 0xFF6F9DB3.toInt(), true))
         workspace.addView(rail, LinearLayout.LayoutParams(dp(142), -1))
@@ -232,7 +233,8 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         dock.addView(actionButton("Home") { launcherPanel.visibility = View.VISIBLE; homeButton.visibility = View.GONE })
         dock.addView(actionButton("Apps") { showAppLibrary() })
         dock.addView(actionButton("Browser") { openFloatingWeb("https://www.google.com", "Browser") })
-        dock.addView(actionButton("VR / 3D") { renderer.setStereoEnabled(!renderer.isStereoEnabled()) })
+        dock.addView(actionButton("3D Room") { startActivity(Intent(this, Fazo3DActivity::class.java)) })
+        dock.addView(actionButton("Stereo VR") { renderer.setStereoEnabled(!renderer.isStereoEnabled()) })
         dock.addView(text("  Phone VR • Head tracking • Gamepad", 9f, 0xFF91AEBE.toInt()))
         launcherPanel.addView(dock)
 
