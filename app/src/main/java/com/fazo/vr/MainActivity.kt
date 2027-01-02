@@ -286,6 +286,8 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 
     private var floatingCount = 0
     private val floatingWindows = mutableListOf<View>()
+    private val minimizedWindowButtons = mutableMapOf<View, Button>()
+    private var windowShelf: LinearLayout? = null
 
     private fun openFloatingWeb(url: String, name: String) {
         val card = LinearLayout(this).apply {
@@ -308,7 +310,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         val minimize = Button(this).apply {
             text = "−"; isAllCaps = false; setTextColor(Color.WHITE)
             setBackgroundColor(0xFF126A70.toInt())
-            setOnClickListener { card.visibility = View.GONE }
+            setOnClickListener { minimizeFloatingWindow(card, name) }
         }
         val close = Button(this).apply {
             text = "×"; isAllCaps = false; setTextColor(Color.WHITE)
@@ -367,8 +369,60 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         }
     }
 
+
+    /** Keeps minimized desktop windows reachable from a persistent bottom shelf. */
+    private fun minimizeFloatingWindow(card: View, title: String) {
+        card.visibility = View.GONE
+        val existing = minimizedWindowButtons[card]
+        if (existing != null) return
+
+        val shelf = windowShelf ?: LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            setBackgroundColor(0xEE102536.toInt())
+            elevation = dp(24).toFloat()
+        }.also { created ->
+            windowShelf = created
+            val scroll = android.widget.HorizontalScrollView(this).apply {
+                isHorizontalScrollBarEnabled = false
+                addView(created)
+            }
+            val params = FrameLayout.LayoutParams(
+                (resources.displayMetrics.widthPixels * 0.78f).toInt().coerceAtLeast(dp(240)),
+                dp(54), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            ).apply { setMargins(dp(8), 0, dp(8), dp(12)) }
+            root.addView(scroll, params)
+        }
+
+        val restore = Button(this).apply {
+            text = "↗  $title"
+            textSize = 11f
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            setBackgroundColor(0xFF20566A.toInt())
+            minHeight = dp(42)
+            setOnClickListener {
+                card.visibility = View.VISIBLE
+                root.bringChildToFront(card)
+                minimizedWindowButtons.remove(card)?.let { shelf.removeView(it) }
+                if (shelf.childCount == 0) shelf.visibility = View.GONE
+            }
+        }
+        shelf.addView(restore, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, dp(42)
+        ).apply { setMargins(dp(3), 0, dp(3), 0) })
+        minimizedWindowButtons[card] = restore
+        shelf.visibility = View.VISIBLE
+        root.bringChildToFront(shelf.parent as View)
+    }
+
     private fun closeFloatingWindow(card: View) {
         floatingWindows.remove(card)
+        minimizedWindowButtons.remove(card)?.let { button ->
+            windowShelf?.removeView(button)
+            if (windowShelf?.childCount == 0) windowShelf?.visibility = View.GONE
+        }
         val browser = (card as? LinearLayout)?.getChildAt(1) as? WebView
         browser?.stopLoading()
         browser?.loadUrl("about:blank")
@@ -413,7 +467,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         val minimize = Button(this).apply {
             text = "−"; isAllCaps = false; setTextColor(Color.WHITE)
             setBackgroundColor(0xFF126A70.toInt())
-            setOnClickListener { card.visibility = View.GONE }
+            setOnClickListener { minimizeFloatingWindow(card, "App Library") }
         }
         val close = Button(this).apply {
             text = "×"; isAllCaps = false; setTextColor(Color.WHITE)
