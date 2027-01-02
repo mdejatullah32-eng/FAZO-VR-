@@ -58,6 +58,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private var handCursor: TextView? = null
     private var handControlPanel: LinearLayout? = null
     @Volatile private var wasPinching = false
+    @Volatile private var handModelDownloadInProgress = false
     private val sceneMotionEstimator = SceneMotionEstimator()
     private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startHandTrackingPreview() else AlertDialog.Builder(this).setMessage("Camera permission is needed for hand gesture detection.").setPositiveButton("OK", null).show()
@@ -595,26 +596,26 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 
     /** Independent hand-control implementation inspired by Batash VR's interaction ideas. */
     private fun startHandTrackingPreview() {
-        if (handLandmarker != null) return
-        handControlPanel = LinearLayout(this).apply {
+        if (handLandmarker != null || handModelDownloadInProgress) return
+        if (handControlPanel == null) handControlPanel = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), dp(6), dp(8), dp(6))
             setBackgroundColor(0xE8172D3D.toInt())
             elevation = dp(18).toFloat()
         }
-        handStatus = TextView(this).apply {
+        if (handStatus == null) handStatus = TextView(this).apply {
             text = "Starting hand control…"; textSize = 12f
             setTextColor(Color.WHITE); gravity = Gravity.CENTER_VERTICAL
         }
-        handControlPanel!!.addView(handStatus, LinearLayout.LayoutParams(0, dp(42), 1f))
-        handControlPanel!!.addView(Button(this).apply {
+        if (handControlPanel!!.childCount == 0) handControlPanel!!.addView(handStatus, LinearLayout.LayoutParams(0, dp(42), 1f))
+        if (handControlPanel!!.childCount == 1) handControlPanel!!.addView(Button(this).apply {
             text = "Stop"; isAllCaps = false
             setOnClickListener { stopHandTracking() }
         }, LinearLayout.LayoutParams(dp(76), dp(42)))
         val panelParams = FrameLayout.LayoutParams(dp(310), dp(54), Gravity.TOP or Gravity.END)
         panelParams.setMargins(0, dp(12), dp(12), 0)
-        root.addView(handControlPanel, panelParams)
+        if (handControlPanel!!.parent == null) root.addView(handControlPanel, panelParams)
 
         if (handCursor == null) {
             handCursor = TextView(this).apply {
@@ -628,9 +629,39 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         wasPinching = false
         sceneMotionEstimator.reset()
 
+        val modelFile = java.io.File(filesDir, "hand_landmarker.task")
+        if (!modelFile.exists() || modelFile.length() < 1_000_000L) {
+            handModelDownloadInProgress = true
+            handStatus?.text = "Downloading hand model (one time)…"
+            Thread {
+                var failure: String? = null
+                try {
+                    val connection = java.net.URL("https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task").openConnection() as java.net.HttpURLConnection
+                    connection.connectTimeout = 20000
+                    connection.readTimeout = 60000
+                    connection.connect()
+                    require(connection.responseCode in 200..299) { "Download HTTP ${connection.responseCode}" }
+                    val temp = java.io.File(filesDir, "hand_landmarker.task.tmp")
+                    connection.inputStream.use { input -> temp.outputStream().use { output -> input.copyTo(output) } }
+                    require(temp.length() > 1_000_000L) { "Downloaded model is incomplete" }
+                    if (!temp.renameTo(modelFile)) { temp.copyTo(modelFile, overwrite = true); temp.delete() }
+                    connection.disconnect()
+                } catch (e: Exception) {
+                    failure = e.localizedMessage ?: "Network error"
+                }
+                runOnUiThread {
+                    handModelDownloadInProgress = false
+                    if (failure == null) startHandTrackingPreview()
+                    else handStatus?.text = "Model download failed: $failure"
+                }
+            }.start()
+            return
+        }
+
         try {
+            val modelBuffer = java.nio.ByteBuffer.wrap(modelFile.readBytes())
             val base = com.google.mediapipe.tasks.core.BaseOptions.builder()
-                .setModelAssetPath("hand_landmarker.task").build()
+                .setModelAssetBuffer(modelBuffer).build()
             val options = HandLandmarker.HandLandmarkerOptions.builder()
                 .setBaseOptions(base).setRunningMode(RunningMode.IMAGE).setNumHands(1)
                 .setMinHandDetectionConfidence(0.55f).setMinHandPresenceConfidence(0.5f)
