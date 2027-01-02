@@ -16,12 +16,12 @@
 <button class="tile" data-url="https://www.google.com"><span>⌕</span>Browser</button>
 <button class="tile" id="cinema"><span>▣</span>VR Cinema</button>
 <button class="tile" id="room"><span>◇</span>Change Room</button></div></section>
-<nav class="dock glass"><button class="pill" id="home">⌂ Home</button><button class="pill" id="apps">▦ Apps</button><button class="pill" id="roomBtn">◈ Room</button><button class="pill" id="motion">↻ Motion</button></nav>
+<nav class="dock glass"><button class="pill" id="home">⌂ Home</button><button class="pill" id="apps">▦ Apps</button><button class="pill" id="roomBtn">◈ Room</button><button class="pill" id="motion">↻ Motion</button><button class="pill" id="stereo">◉ Stereo</button></nav>
 <div class="hint">DRAG TO LOOK • PINCH/SCROLL TO ZOOM<br>FAZO 3D ENGINE · THREE.JS</div>
 <script type="module">
 import * as THREE from './vendor/three.module.js';
 const host=document.querySelector('#scene');const scene=new THREE.Scene();scene.background=new THREE.Color(0x07111e);scene.fog=new THREE.Fog(0x07111e,9,28);
-const camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,80);camera.position.set(0,1.65,6);
+const camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,80);camera.position.set(0,1.65,6);\nconst stereoCamera=new THREE.StereoCamera();stereoCamera.eyeSep=0.064;let stereoEnabled=false;
 const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'low-power'});renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;host.appendChild(renderer.domElement);
 scene.add(new THREE.HemisphereLight(0x9bdfff,0x172235,2.0));const key=new THREE.DirectionalLight(0x9eeaff,2.3);key.position.set(-4,7,5);key.castShadow=true;scene.add(key);const glow=new THREE.PointLight(0x24d9d0,22,12);glow.position.set(0,3,-3);scene.add(glow);
 const mat=(c,r=.7,m=0)=>new THREE.MeshStandardMaterial({color:c,roughness:r,metalness:m});
@@ -40,12 +40,12 @@ const activePointers=new Map();let pinchStart=0,pinchZoom=6;
 renderer.domElement.addEventListener('pointerdown',e=>{activePointers.set(e.pointerId,{x:e.clientX,y:e.clientY});renderer.domElement.setPointerCapture(e.pointerId);if(activePointers.size===1){down=true;lastX=e.clientX;lastY=e.clientY}else if(activePointers.size===2){down=false;const pts=[...activePointers.values()];pinchStart=Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y);pinchZoom=camera.position.z}});
 renderer.domElement.addEventListener('pointermove',e=>{if(!activePointers.has(e.pointerId))return;activePointers.set(e.pointerId,{x:e.clientX,y:e.clientY});if(activePointers.size===2){const pts=[...activePointers.values()];const distance=Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y);camera.position.z=Math.max(3,Math.min(9,pinchZoom*pinchStart/Math.max(1,distance)));return}if(!down)return;yaw-=(e.clientX-lastX)*.004;pitch=Math.max(-.8,Math.min(.8,pitch-(e.clientY-lastY)*.003));lastX=e.clientX;lastY=e.clientY});
 function releasePointer(e){activePointers.delete(e.pointerId);down=activePointers.size===1;if(down){const p=[...activePointers.values()][0];lastX=p.x;lastY=p.y}}renderer.domElement.addEventListener('pointerup',releasePointer);renderer.domElement.addEventListener('pointercancel',releasePointer);renderer.domElement.addEventListener('wheel',e=>{camera.position.z=Math.max(3,Math.min(9,camera.position.z+e.deltaY*.005))},{passive:true});
-function animate(){requestAnimationFrame(animate);if(auto)yaw+=.002;camera.rotation.order='YXZ';camera.rotation.y=yaw+(sensorActive?-(sensorYaw-yawZero):0);camera.rotation.x=pitch+(sensorActive?-(sensorPitch-pitchZero):0);ring.rotation.z+=.003;renderer.render(scene,camera)}animate();
+function animate(){requestAnimationFrame(animate);if(auto)yaw+=.002;camera.rotation.order='YXZ';camera.rotation.y=yaw+(sensorActive?-(sensorYaw-yawZero):0);camera.rotation.x=pitch+(sensorActive?-(sensorPitch-pitchZero):0);ring.rotation.z+=.003;if(stereoEnabled){stereoCamera.update(camera);const half=Math.floor(innerWidth/2);renderer.setScissorTest(true);renderer.setViewport(0,0,half,innerHeight);renderer.setScissor(0,0,half,innerHeight);renderer.render(scene,stereoCamera.cameraL);renderer.setViewport(half,0,innerWidth-half,innerHeight);renderer.setScissor(half,0,innerWidth-half,innerHeight);renderer.render(scene,stereoCamera.cameraR);renderer.setScissorTest(false)}else{renderer.setViewport(0,0,innerWidth,innerHeight);renderer.render(scene,camera)}}animate();
 addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
 document.querySelectorAll('[data-url]').forEach(b=>b.onclick=()=>window.open(b.dataset.url,'_blank'));
 document.querySelector('#reset').onclick=()=>{yaw=0;pitch=0;yawZero=sensorYaw;pitchZero=sensorPitch;camera.position.set(0,1.65,6)};
 document.querySelector('#fullscreen').onclick=()=>document.documentElement.requestFullscreen?.();
-document.querySelector('#motion').onclick=()=>{auto=!auto;document.querySelector('#motion').textContent=auto?'Ⅱ Motion':'↻ Motion'};
+document.querySelector('#motion').onclick=()=>{auto=!auto;document.querySelector('#motion').textContent=auto?'Ⅱ Motion':'↻ Motion'};\ndocument.querySelector('#stereo').onclick=()=>{stereoEnabled=!stereoEnabled;document.querySelector('#stereo').textContent=stereoEnabled?'◉ Stereo ON':'◉ Stereo';};
 document.querySelector('#home').onclick=()=>document.querySelector('#launcher').classList.remove('hide');
 document.querySelector('#apps').onclick=()=>document.querySelector('#launcher').classList.toggle('hide');
 function changeRoom(){roomMode=(roomMode+1)%3;const colors=[0x07111e,0x171024,0x09221f];scene.background.setHex(colors[roomMode]);floor.material.color.setHex([0x142637,0x2b1d38,0x12352e][roomMode]);glow.color.setHex([0x24d9d0,0xb56aff,0x54e59c][roomMode])}
