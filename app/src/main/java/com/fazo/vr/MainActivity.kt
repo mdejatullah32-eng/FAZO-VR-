@@ -595,7 +595,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 
     /** Independent hand-control implementation inspired by Batash VR's interaction ideas. */
     private fun startHandTrackingPreview() {
-        if (handLandmarker != null || handModelDownloadInProgress) return
+        if (handLandmarker != null) return
         if (handControlPanel == null) handControlPanel = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
