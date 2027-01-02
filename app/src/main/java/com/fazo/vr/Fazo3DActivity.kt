@@ -55,7 +55,8 @@ class Fazo3DActivity : ComponentActivity(), SensorEventListener {
             ?: sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
     }
 
-    private fun popupChromeClient() = object : WebChromeClient() {
+    private fun popupChromeClient(): WebChromeClient {
+        return object : WebChromeClient() {
         override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message?): Boolean {
             val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
             val popup = WebView(this@Fazo3DActivity).apply {
@@ -83,6 +84,7 @@ class Fazo3DActivity : ComponentActivity(), SensorEventListener {
             transport.webView = popup
             resultMsg.sendToTarget()
             return true
+        }
         }
     }
 
